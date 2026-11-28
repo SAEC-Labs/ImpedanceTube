@@ -831,7 +831,8 @@ void transmission_selftest(void) {
         int ok = 1;
         for (int i = 10; i < 1000; i += 137) {
             if (fabsf(tl[i]) > 1e-3f) {
-                ok = 0; break;
+                ok = 0;
+                break;
             }
         }
 
@@ -851,7 +852,8 @@ void transmission_selftest(void) {
         int ok = 1;
         for (int i = 10; i < 1000; i += 137) {
             if (fabsf(tl[i] - 20.0f) > 1e-3f) {
-                ok = 0; break;
+                ok = 0;
+                break;
             }
         }
 
@@ -887,13 +889,90 @@ void transmission_selftest(void) {
                 continue;
             const double err = fabs((double)gd[i] - expected_us);
             if (err > 0.05 * expected_us) {
-                ok = 0; break;
+                ok = 0;
+                break;
             }
             checked++;
         }
         printf("[trans T9] identity -> τg ~ L/c = %.2f micro_s  (%d bins)  %s\n", expected_us, checked, ok ? "PASS" : "FAIL");
     }
 
+    /* Test 10: extra delay -> groyp delay shifts  */
+    {
+        const double L_extra = 0.010;
+        for (int i = 0; i < nb; i++) {
+            const double f = (double)i * fs / (2.0 * (nb - 1));
+            const double k0 = 2.0 * M_PI * f / c0;
+            const double phase = -k0 * L_extra;
+            const double c_ph = cos(phase);
+            const double s_ph = sin(phase);
+            const double hr = h_ref_re * c_ph + h_ref_im * s_ph; //real
+            const double hi = h_ref_im * c_ph - h_ref_re * s_ph; //imag
+
+            g11_s[i] = 1.0f;
+            g22_s[i] = (float)(hr*hr + hi*hi);
+            g12r_s[i] = (float)hr;
+            g12i_s[i] = (float)hi;
+        }
+        transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+
+        const float *gd = transmission_get_group_delay_us();
+        const int *v = transmission_get_tl_valid();
+        const double expected_us = ((L + L_extra) / c0) * 1e6;
+        int checked = 0, ok = 1;
+        for (int i = 50; i < 900; i += 50) {
+            if (!v[i])
+                continue;
+            const double err = fabs((double)gd[i] - expected_us);
+            if (err > 0.10 * expected_us) {
+                ok = 0;
+                break;
+            }
+            checked++;
+        }
+        printf("[trans T10] +%.0f mm delay -> τg ~ %.2f micro_s  (%d bins)  %s\n", L_extra * 1000, expected_us, checked, ok ? "PASS" : "FAIL");
+    }
+
+
+
+    /* Test 11: phase continuity */
+    SETUP_CLEAN();
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *phase = transmission_get_phase_unwrapped();
+        const int *v = transmission_get_tl_valid();
+        int ok = 1;
+        double prev = 0.0;
+        int have_prev = 0;
+        int checked = 0;
+        for (int i = 1; i < nb; i++) {
+            if (!v[i])
+                continue;
+            const double cur = (double)phase[i];
+            if (have_prev) {
+                if (fabs(cur - prev) > M_PI) {
+                    ok = 0;
+                    break;
+                }
+                checked++;
+            }
+            prev = cur;
+            have_prev = 1;
+        }
+        printf("[trans T11] phase continuity: (delta_phi < pi over %d bins)  %s\n", checked, ok ? "PASS" : "FAIL");
+    }
+
+    /* T12: phase span sanity */
+    SETUP_CLEAN();
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        double span = transmission_get_phase_span_rad();
+        double f_max = (double)(nb - 2) * fs / (2.0 * (nb - 1));
+        double expected_span = 2.0 * M_PI * f_max / c0 * L;
+        double err = fabs(span - expected_span);
+        int ok = (err < 0.5 * expected_span);
+        printf("[trans T12] phase span ~~ %.2f rad (expected ~%.2f)  %s\n", span, expected_span, ok ? "PASS" : "FAIL");
+    }
 
 
     cleanup:
