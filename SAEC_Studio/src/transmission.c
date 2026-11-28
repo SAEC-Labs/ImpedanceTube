@@ -903,7 +903,7 @@ void transmission_selftest(void) {
         for (int i = 0; i < nb; i++) {
             const double f = (double)i * fs / (2.0 * (nb - 1));
             const double k0 = 2.0 * M_PI * f / c0;
-            const double phase = -k0 * L_extra;
+            const double phase = k0 * L_extra;
             const double c_ph = cos(phase);
             const double s_ph = sin(phase);
             const double hr = h_ref_re * c_ph + h_ref_im * s_ph; //real
