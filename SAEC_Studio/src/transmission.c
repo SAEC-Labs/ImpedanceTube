@@ -874,6 +874,27 @@ void transmission_selftest(void) {
     }
 
 
+    /* Test 9: identity case -> group delay = L/c constant */
+    SETUP_CLEAN();
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *gd = transmission_get_group_delay_us();
+        const int *v = transmission_get_tl_valid();
+        const double expected_us = L / c0 * 1e6;   // ~72.89 micro_s
+        int checked = 0, ok = 1;
+        for (int i = 50; i < 900; i += 50) {
+            if (!v[i])
+                continue;
+            const double err = fabs((double)gd[i] - expected_us);
+            if (err > 0.05 * expected_us) {
+                ok = 0; break;
+            }
+            checked++;
+        }
+        printf("[trans T9] identity -> τg ~ L/c = %.2f micro_s  (%d bins)  %s\n", expected_us, checked, ok ? "PASS" : "FAIL");
+    }
+
+
 
     cleanup:
     free(g11_ref);
