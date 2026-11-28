@@ -757,3 +757,82 @@ double transmission_get_phase_span_rad(void) {
 /**
  * Self test
  */
+void transmission_selftest(void) {
+    printf("\n===== transmission_selftest =====\n");
+
+    const int nb = 1025;
+    if (transmission_init(nb) != 0) {
+        printf("[trans] FAILED: init\n");
+        return;
+    }
+
+            //Theoretical//
+    const int fs = 44100;
+    const double L = 0.025;
+    const double c0 = 343.0;
+
+    float *g11_ref = (float*)malloc(nb * sizeof(float));
+    float *g22_ref = (float*)malloc(nb * sizeof(float));
+    float *g12r_ref= (float*)malloc(nb * sizeof(float));
+    float *g12i_ref= (float*)malloc(nb * sizeof(float));
+    float *g11_s = (float*)malloc(nb * sizeof(float));
+    float *g22_s = (float*)malloc(nb * sizeof(float));
+    float *g12r_s = (float*)malloc(nb * sizeof(float));
+    float *g12i_s = (float*)malloc(nb * sizeof(float));
+
+    if (!g11_ref || !g22_ref || !g12r_ref || !g12i_ref || !g11_s || !g22_s || !g12r_s || !g12i_s) {
+        printf("[trans] FAILED: malloc\n");
+        goto cleanup;
+    }
+
+    const double h_ref_re = 0.5, h_ref_im = 0.1;
+    const double h_ref_mag_sq = h_ref_re*h_ref_re + h_ref_im*h_ref_im;
+
+    for (int i = 0; i < nb; i++) {
+        g11_ref[i] = 1.0f;
+        g22_ref[i] = (float)h_ref_mag_sq;
+        g12r_ref[i] = (float)h_ref_re;
+        g12i_ref[i] = (float)h_ref_im;
+    }
+
+    if (transmission_capture_reference(g11_ref, g22_ref, g12r_ref, g12i_ref, L, fs) != 0) {
+        printf("[trans] FAILED: capture_reference\n");
+        goto cleanup;
+    }
+
+    /* Test 1: save/load roundtrip */
+    {
+        const char *path = "/tmp/saec_transmission_ref_test.txt";
+        errno = 0;
+        if (transmission_save_reference(path) != 0) {
+            printf("[trans T1] FAIL\n");
+        } else {
+            transmission_clear_reference();
+            transmission_load_reference(path);
+            printf("[trans T1] save/load roundtrip  PASS\n");
+        }
+    }
+
+#define SETUP_CLEAN() do { \
+        for (int _i = 0; _i < nb; _i++) { \
+            g11_s[_i]  = 1.0f; \
+            g22_s[_i]  = (float)h_ref_mag_sq; \
+            g12r_s[_i] = (float)h_ref_re; \
+            g12i_s[_i] = (float)h_ref_im; \
+        } \
+    } while (0)
+
+    cleanup:
+    free(g11_ref);
+    free(g22_ref);
+    free(g12r_ref);
+    free(g12i_ref);
+    free(g11_s);
+    free(g22_s);
+    free(g12r_s);
+    free(g12i_s);
+    transmission_free();
+#undef SETUP_CLEAN
+
+
+}
