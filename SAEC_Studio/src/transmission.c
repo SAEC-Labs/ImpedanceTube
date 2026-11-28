@@ -835,7 +835,27 @@ void transmission_selftest(void) {
             }
         }
 
-        printf("[trans T2] identity → TL=0 dB  %s\n", ok ? "PASS" : "FAIL");
+        printf("[trans T2] identity: TL=0 dB  %s\n", ok ? "PASS" : "FAIL");
+    }
+
+    /* Test 3: 0.1* -> TL = 20 dB  */
+    for (int i = 0; i < nb; i++) {
+        g11_s[i] = 1.0f;
+        g22_s[i] = (float)(0.01 * h_ref_mag_sq);
+        g12r_s[i] = (float)(0.1 * h_ref_re);
+        g12i_s[i] = (float)(0.1 * h_ref_im);
+    }
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *tl = transmission_get_TL_db();
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137) {
+            if (fabsf(tl[i] - 20.0f) > 1e-3f) {
+                ok = 0; break;
+            }
+        }
+
+        printf("[trans T3] 0.1* : TL=20 dB  %s\n", ok ? "PASS" : "FAIL");
     }
 
     cleanup:
