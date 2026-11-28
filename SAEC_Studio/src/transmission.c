@@ -858,6 +858,21 @@ void transmission_selftest(void) {
         printf("[trans T3] 0.1* : TL=20 dB  %s\n", ok ? "PASS" : "FAIL");
     }
 
+    /* Test 4: phase factor at bin 10  */
+    SETUP_CLEAN();
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *tpr = transmission_get_Tp_real();
+        const float *tpi = transmission_get_Tp_imag();
+        const int bin = 10;
+        const double f = (double)bin * fs / (2.0 * (nb - 1));
+        const double k0 = 2.0 * M_PI * f / c0;
+        const double exp_phase = -k0 * L;
+        const double got_phase = atan2((double)tpi[bin], (double)tpr[bin]);
+        const int ok = (fabs(got_phase - exp_phase) < 1e-6);
+        printf("[trans T4] arg(Tp)[10] phase factor  %s\n", ok ? "PASS" : "FAIL");
+    }
+
     cleanup:
     free(g11_ref);
     free(g22_ref);
