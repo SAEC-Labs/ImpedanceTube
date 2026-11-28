@@ -822,6 +822,22 @@ void transmission_selftest(void) {
         } \
     } while (0)
 
+    /* Test 2: identity -> TL = 0 */
+    SETUP_CLEAN();
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *tl = transmission_get_TL_db();
+
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137) {
+            if (fabsf(tl[i]) > 1e-3f) {
+                ok = 0; break;
+            }
+        }
+
+        printf("[trans T2] identity → TL=0 dB  %s\n", ok ? "PASS" : "FAIL");
+    }
+
     cleanup:
     free(g11_ref);
     free(g22_ref);
