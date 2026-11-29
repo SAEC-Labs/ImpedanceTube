@@ -42,7 +42,7 @@ typedef struct {
     //phase + group delay buffers
     float *phase_unwrapped; //radians
     float *phase_smoothed; //radians, working buffer
-    float *group_delay_us; //micro s
+    float *group_delay_us; //μs
 
     //From capture
     TransmissionDiagnostics diag;
@@ -57,6 +57,15 @@ typedef struct {
     //diagnostica stats
     double mean_group_delay_us;
     double phase_span_rad;
+
+    float *inferred_alpha;
+    int *alpha_valid;
+
+    int num_valid_alpha;
+    int num_negative_alpha;
+    double min_alpha;
+    double max_alpha;
+    double mean_alpha;
 } TContext;
 
 static TContext t_ctx = {0};
@@ -113,9 +122,13 @@ int transmission_init(int num_bins) {
     t_ctx.phase_smoothed = (float*)calloc(num_bins, sizeof(float));
     t_ctx.group_delay_us = (float*)calloc(num_bins, sizeof(float));
 
+    //allocate inferred alpha buffers
+    t_ctx.inferred_alpha = (float*)calloc(num_bins, sizeof(float));
+    t_ctx.alpha_valid = (int*)calloc(num_bins, sizeof(int));
+
     if (!t_ctx.h12_ref_re || !t_ctx.h12_ref_im || !t_ctx.h12_ref_valid || !t_ctx.tp_re || !t_ctx.tp_im ||
         !t_ctx.tp_mag_db || !t_ctx.tl_db || !t_ctx.power_T || !t_ctx.downstream_level_db || !t_ctx.tl_valid ||
-        !t_ctx.phase_unwrapped || !t_ctx.phase_smoothed || !t_ctx.group_delay_us) {
+        !t_ctx.phase_unwrapped || !t_ctx.phase_smoothed || !t_ctx.group_delay_us || !t_ctx.inferred_alpha || !t_ctx.alpha_valid) {
         transmission_free();
         return -1;
     }
@@ -145,6 +158,8 @@ void transmission_free(void) {
     free(t_ctx.phase_unwrapped);
     free(t_ctx.phase_smoothed);
     free(t_ctx.group_delay_us);
+    free(t_ctx.inferred_alpha);
+    free(t_ctx.alpha_valid);
     memset(&t_ctx, 0, sizeof(t_ctx));
 }
 
@@ -572,6 +587,12 @@ int transmission_compute(const float *G11, const float *G22, const float *G12_re
     double tl_min = 1e9;
     double tl_max = -1e9;
 
+    int alpha_count = 0;
+    int negative_alpha_count = 0;
+    double alpha_sum = 0.0;
+    double alpha_min = 1e9;
+    double alpha_max = -1e9;
+
     for (int i = 1; i < N; i++) {
         //default = zero (invalid)
         t_ctx.tp_re[i] = 0.0f;
@@ -581,6 +602,8 @@ int transmission_compute(const float *G11, const float *G22, const float *G12_re
         t_ctx.power_T[i] = 0.0f;
         t_ctx.downstream_level_db[i] = TRANSMISSION_MAG_FLOOR_DB;
         t_ctx.tl_valid[i] = 0;
+        t_ctx.inferred_alpha[i] = 0.0f;
+        t_ctx.alpha_valid[i] = 0;
 
         //DC
         if (i == 0) {
@@ -679,15 +702,47 @@ int transmission_compute(const float *G11, const float *G22, const float *G12_re
             }
         }
         t_ctx.tl_valid[i] = 1;
+
+        /* Compute inferred alpha. Good puter (~_~)
+         * Inferred absorptance α = 1 − |Tp|²
+         *  Valid only under matched-wave assumption (R = 0).
+         * Negative α flags assumption failure at that bin, so do not clamp!
+         */
+        if (i > 0) { //skip DC like always
+            const double alpha_val = 1.0 - mag_sq;
+            t_ctx.inferred_alpha[i] = (float)alpha_val;
+
+            if (alpha_val >= 0.0 && alpha_val <= 1.0) {
+                t_ctx.alpha_valid[i] = 1;
+                alpha_sum += alpha_val;
+                alpha_count++;
+
+                if (alpha_val < alpha_min) {
+                    alpha_min = alpha_val;
+                }
+                if (alpha_val > alpha_max) {
+                    alpha_max = alpha_val;
+                }
+            } else if (alpha_val < 0.0) {
+                negative_alpha_count++;
+            }
+        }
+
         valid_count++;
     }
 
     //commit diagnostica
     t_ctx.num_valid_tl = valid_count;
     t_ctx.num_negative_tl = negative_count;
-    t_ctx.min_tl = (valid_count > 0) ? tl_min : 0.0;
-    t_ctx.max_tl = (valid_count > 0) ? tl_max : 0.0;
-    t_ctx.mean_tl = (valid_count > 0) ? tl_sum / (double)valid_count : 0.0;
+    t_ctx.min_tl = valid_count > 0 ? tl_min : 0.0;
+    t_ctx.max_tl = valid_count > 0 ? tl_max : 0.0;
+    t_ctx.mean_tl = valid_count > 0 ? tl_sum / (double)valid_count : 0.0;
+
+    t_ctx.num_valid_alpha = alpha_count;
+    t_ctx.num_negative_alpha = negative_alpha_count;
+    t_ctx.min_alpha = alpha_count > 0 ? alpha_min : 0.0;
+    t_ctx.max_alpha = alpha_count > 0 ? alpha_max : 0.0;
+    t_ctx.mean_alpha = alpha_count > 0 ? alpha_sum / (double)alpha_count : 0.0;
 
     //compute phase and group delay from the freshly filled Tp now
     compute_phase_and_group_delay();
@@ -697,60 +752,32 @@ int transmission_compute(const float *G11, const float *G22, const float *G12_re
 
 /* Assessors */
 
-const float *transmission_get_Tp_real(void) {
-    return t_ctx.tp_re;
-}
-const float *transmission_get_Tp_imag(void) {
-    return t_ctx.tp_im;
-}
-const float *transmission_get_Tp_mag_db(void) {
-    return t_ctx.tp_mag_db;
-}
-const float *transmission_get_TL_db(void) {
-    return t_ctx.tl_db;
-}
-const float *transmission_get_power_T(void) {
-    return t_ctx.power_T;
-}
-const float *transmission_get_downstream_level_db(void) {
-    return t_ctx.downstream_level_db;
-}
-const int *transmission_get_tl_valid(void) {
-    return t_ctx.tl_valid;
-}
-const float *transmission_get_phase_unwrapped(void) {
-    return t_ctx.phase_unwrapped;
-}
-const float *transmission_get_group_delay_us(void) {
-    return t_ctx.group_delay_us;
-}
+const float *transmission_get_Tp_real(void) { return t_ctx.tp_re; }
+const float *transmission_get_Tp_imag(void) { return t_ctx.tp_im; }
+const float *transmission_get_Tp_mag_db(void) { return t_ctx.tp_mag_db; }
+const float *transmission_get_TL_db(void) { return t_ctx.tl_db; }
+const float *transmission_get_power_T(void) { return t_ctx.power_T; }
+const float *transmission_get_downstream_level_db(void) { return t_ctx.downstream_level_db; }
+const int *transmission_get_tl_valid(void) { return t_ctx.tl_valid; }
+const float *transmission_get_phase_unwrapped(void) { return t_ctx.phase_unwrapped; }
+const float *transmission_get_group_delay_us(void) { return t_ctx.group_delay_us; }
 
 //still NULL
-const float *transmission_get_inferred_alpha(void) {
-    return NULL;
-}
+const float *transmission_get_inferred_alpha(void) { return t_ctx.inferred_alpha; }
+const int   *transmission_get_alpha_valid(void) { return t_ctx.alpha_valid; }
+int transmission_get_num_valid_alpha_bins(void) { return t_ctx.num_valid_alpha; }
+int transmission_get_num_negative_alpha_bins(void) { return t_ctx.num_negative_alpha; }
+double transmission_get_min_alpha(void) { return t_ctx.min_alpha; }
+double transmission_get_max_alpha(void) { return t_ctx.max_alpha; }
+double transmission_get_mean_alpha(void) { return t_ctx.mean_alpha; }
 
-int transmission_get_num_valid_tl_bins(void) {
-    return t_ctx.num_valid_tl;
-}
-int transmission_get_num_negative_tl_bins(void) {
-    return t_ctx.num_negative_tl;
-}
-double transmission_get_min_tl_db(void) {
-    return t_ctx.min_tl;
-}
-double transmission_get_max_tl_db(void) {
-    return t_ctx.max_tl;
-}
-double transmission_get_mean_tl_db(void) {
-    return t_ctx.mean_tl;
-}
-double transmission_get_mean_group_delay_us(void) {
-    return t_ctx.mean_group_delay_us;
-}
-double transmission_get_phase_span_rad(void) {
-    return t_ctx.phase_span_rad;
-}
+int transmission_get_num_valid_tl_bins(void) { return t_ctx.num_valid_tl; }
+int transmission_get_num_negative_tl_bins(void) { return t_ctx.num_negative_tl;}
+double transmission_get_min_tl_db(void) { return t_ctx.min_tl; }
+double transmission_get_max_tl_db(void) { return t_ctx.max_tl; }
+double transmission_get_mean_tl_db(void) { return t_ctx.mean_tl; }
+double transmission_get_mean_group_delay_us(void) { return t_ctx.mean_group_delay_us; }
+double transmission_get_phase_span_rad(void) { return t_ctx.phase_span_rad; }
 
 
 
@@ -771,14 +798,14 @@ void transmission_selftest(void) {
     const double L = 0.025;
     const double c0 = 343.0;
 
-    float *g11_ref = (float*)malloc(nb * sizeof(float));
-    float *g22_ref = (float*)malloc(nb * sizeof(float));
-    float *g12r_ref= (float*)malloc(nb * sizeof(float));
-    float *g12i_ref= (float*)malloc(nb * sizeof(float));
-    float *g11_s = (float*)malloc(nb * sizeof(float));
-    float *g22_s = (float*)malloc(nb * sizeof(float));
-    float *g12r_s = (float*)malloc(nb * sizeof(float));
-    float *g12i_s = (float*)malloc(nb * sizeof(float));
+    float *g11_ref = malloc(nb * sizeof(float));
+    float *g22_ref = malloc(nb * sizeof(float));
+    float *g12r_ref= malloc(nb * sizeof(float));
+    float *g12i_ref= malloc(nb * sizeof(float));
+    float *g11_s = malloc(nb * sizeof(float));
+    float *g22_s = malloc(nb * sizeof(float));
+    float *g12r_s = malloc(nb * sizeof(float));
+    float *g12i_s = malloc(nb * sizeof(float));
 
     if (!g11_ref || !g22_ref || !g12r_ref || !g12i_ref || !g11_s || !g22_s || !g12r_s || !g12i_s) {
         printf("[trans] FAILED: malloc\n");
@@ -875,6 +902,85 @@ void transmission_selftest(void) {
         printf("[trans T4] arg(Tp)[10] phase factor  %s\n", ok ? "PASS" : "FAIL");
     }
 
+    /* Test 5: power_T = |Tp|² */
+    for (int i = 0; i < nb; i++) {
+        g11_s[i]  = 1.0f;
+        g22_s[i]  = (float)(0.01 * h_ref_mag_sq);
+        g12r_s[i] = (float)(0.1 * h_ref_re);
+        g12i_s[i] = (float)(0.1 * h_ref_im);
+    }
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *pT = transmission_get_power_T();
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137)
+            if (fabsf(pT[i] - 0.01f) > 1e-5f) {
+                ok = 0;
+                break;
+            }
+        printf("[trans T5]  power_T = |Tp|² = 0.01  %s\n", ok ? "PASS" : "FAIL");
+    }
+
+    /* Test 6: downstream level for G22 =0.01 -> −20 dB  */
+    for (int i = 0; i < nb; i++) {
+        g11_s[i]  = 1.0f;
+        g22_s[i]  = 0.01f;
+        g12r_s[i] = (float)h_ref_re;
+        g12i_s[i] = (float)h_ref_im;
+    }
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *lv = transmission_get_downstream_level_db();
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137)
+            if (fabsf(lv[i] - (-20.0f)) > 1e-3f) {
+                ok = 0;
+                break;
+            }
+        printf("[trans T6]  downstream level G22=0.01 -> −20 dB  %s\n", ok ? "PASS" : "FAIL");
+    }
+
+    /* Test 7: coherence masking  */
+    {
+        for (int i = 0; i < nb; i++) {
+            g11_s[i]  = 1.0f;
+            g22_s[i]  = (float)h_ref_mag_sq;
+            g12r_s[i] = (float)h_ref_re;
+            g12i_s[i] = (float)h_ref_im;
+        }
+        /* Corrupt bins 100–199 */
+        for (int i = 100; i < 200; i++) {
+            g12r_s[i] = (float)(0.5 * h_ref_re);
+            g12i_s[i] = (float)(0.5 * h_ref_im);
+        }
+        transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+
+        const int *v = transmission_get_tl_valid();
+        int corrupted_invalid = 1, clean_valid = 1;
+        for (int i = 100; i < 200; i++) if (v[i] != 0) {
+            corrupted_invalid = 0; break;
+        }
+        for (int i = 300; i < 400; i++) if (v[i] != 1) {
+            clean_valid = 0; break;
+        }
+        printf("[trans T7]  coherence masking  %s\n", (corrupted_invalid && clean_valid) ? "PASS" : "FAIL");
+    }
+
+    /* Test 8: diagnostic stats */
+    SETUP_CLEAN();
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        int    nv   = transmission_get_num_valid_tl_bins();
+        double mn   = transmission_get_min_tl_db();
+        double mx   = transmission_get_max_tl_db();
+        double mean = transmission_get_mean_tl_db();
+        int    neg  = transmission_get_num_negative_tl_bins();
+        int ok = (nv > 1000) && (fabs(mn) < 1e-2) && (fabs(mx) < 1e-2) && (fabs(mean) < 1e-2) && (neg == 0);
+
+        printf("[trans T8]  diagnostics  valid=%d min=%.4f max=%.4f mean=%.4f neg=%d  %s\n",
+               nv, mn, mx, mean, neg, ok ? "PASS" : "FAIL");
+    }
+    
 
     /* Test 9: identity case -> group delay = L/c constant */
     SETUP_CLEAN();
@@ -959,7 +1065,7 @@ void transmission_selftest(void) {
             prev = cur;
             have_prev = 1;
         }
-        printf("[trans T11] phase continuity: (delta_phi < pi over %d bins)  %s\n", checked, ok ? "PASS" : "FAIL");
+        printf("[trans T11] phase continuity: (|Δφ| < π  over %d bins)  %s\n", checked, ok ? "PASS" : "FAIL");
     }
 
     /* T12: phase span sanity */
@@ -971,7 +1077,7 @@ void transmission_selftest(void) {
         double expected_span = 2.0 * M_PI * f_max / c0 * L;
         double err = fabs(span - expected_span);
         int ok = (err < 0.5 * expected_span);
-        printf("[trans T12] phase span ~~ %.2f rad (expected ~%.2f)  %s\n", span, expected_span, ok ? "PASS" : "FAIL");
+        printf("[trans T12] phase span ≈ %.2f rad (expected ~%.2f)  %s\n", span, expected_span, ok ? "PASS" : "FAIL");
     }
 
 

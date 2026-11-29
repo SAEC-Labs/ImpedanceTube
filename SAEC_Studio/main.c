@@ -12,7 +12,7 @@
 #include "src/ring_buffer.h"
 #include "src/audio.h"
 #include "src/gui/gui.h"
-#include "transmission.h"
+#include "dsp/transmission.h"
 
 //signal handler for nice termination with Ctrl+C
 

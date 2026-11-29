@@ -93,9 +93,15 @@ double transmission_get_phase_span_rad(void);
 
 const float *transmission_get_phase_unwrapped(void); //radians
 const float *transmission_get_group_delay_us(void); //micrro seconds
+
+
 const float *transmission_get_inferred_alpha(void);
-
-
+const int *transmission_get_alpha_valid(void);
+int transmission_get_num_valid_alpha_bins(void);
+int transmission_get_num_negative_alpha_bins(void);
+double transmission_get_min_alpha(void);
+double transmission_get_max_alpha(void);
+double transmission_get_mean_alpha(void);
 
 //Metadata
 const TransmissionDiagnostics *transmission_get_diagnostics(void);
