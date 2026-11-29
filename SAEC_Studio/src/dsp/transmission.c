@@ -1080,6 +1080,83 @@ void transmission_selftest(void) {
         printf("[trans T12] phase span ≈ %.2f rad (expected ~%.2f)  %s\n", span, expected_span, ok ? "PASS" : "FAIL");
     }
 
+    /* ===========================================================================
+     * Inferred Absorptance Tests
+     * ========================================================================== */
+
+    /* Test 13: identity α = 0  */
+    SETUP_CLEAN();
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *alpha = transmission_get_inferred_alpha();
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137)
+            if (fabsf(alpha[i]) > 1e-3f) {
+                ok = 0;
+                break;
+            }
+        printf("[trans T13] identity -> α=0  %s\n", ok ? "PASS" : "FAIL");
+    }
+
+    /* Test 14: 0.1* -> α = 0.99 */
+    for (int i = 0; i < nb; i++) {
+        g11_s[i]  = 1.0f;
+        g22_s[i]  = (float)(0.01 * h_ref_mag_sq);
+        g12r_s[i] = (float)(0.1 * h_ref_re);
+        g12i_s[i] = (float)(0.1 * h_ref_im);
+    }
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *alpha = transmission_get_inferred_alpha();
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137)
+            if (fabsf(alpha[i] - 0.99f) > 1e-3f) {
+                ok = 0;
+                break;
+            }
+        printf("[trans T14] 0.1* -> α=0.99  %s\n", ok ? "PASS" : "FAIL");
+    }
+
+    /* Test 15: 0.5* -> α = 0.75  */
+    for (int i = 0; i < nb; i++) {
+        g11_s[i]  = 1.0f;
+        g22_s[i]  = (float)(0.25 * h_ref_mag_sq);
+        g12r_s[i] = (float)(0.5 * h_ref_re);
+        g12i_s[i] = (float)(0.5 * h_ref_im);
+    }
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *alpha = transmission_get_inferred_alpha();
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137)
+            if (fabsf(alpha[i] - 0.75f) > 1e-3f) {
+                ok = 0;
+                break;
+            }
+        printf("[trans T15] 0.5* -> α=0.75  %s\n", ok ? "PASS" : "FAIL");
+    }
+
+    /* Test 16: |Tp|²= 0.5 -> α= 0.5 with phase */
+    for (int i = 0; i < nb; i++) {
+        /* H_sample = sqrt(0.5) . H_ref (keeps phase of reference, halves power) */
+        const double scale = sqrt(0.5);
+        g11_s[i]  = 1.0f;
+        g22_s[i]  = (float)(0.5 * h_ref_mag_sq);
+        g12r_s[i] = (float)(scale * h_ref_re);
+        g12i_s[i] = (float)(scale * h_ref_im);
+    }
+    transmission_compute(g11_s, g22_s, g12r_s, g12i_s, fs);
+    {
+        const float *alpha = transmission_get_inferred_alpha();
+        int ok = 1;
+        for (int i = 10; i < 1000; i += 137)
+            if (fabsf(alpha[i] - 0.5f) > 1e-3f) {
+                ok = 0;
+                break;
+            }
+        printf("[trans T16] |Tp|²=0.5 -> α=0.5  %s\n", ok ? "PASS" : "FAIL");
+    }
+
 
     cleanup:
     free(g11_ref);
