@@ -415,12 +415,3 @@ void measure_selftest(void) {
     free(ch2);
     measure_free();
 }
-
-
-
-
-
-
-
-
-
