@@ -19,6 +19,7 @@
 
 #include "dsp/analyzer.h"
 #include "dsp/welch.h"
+#include "dsp/transmission.h"
 #include "plot_axes.h"
 
 //channel detection modes
@@ -53,6 +54,13 @@ typedef struct {
     GtkWidget *cancel_button;
     GtkWidget *start_stop_button;
     GtkWidget *rescan_button; //Ronald wanted this so much
+    GtkWidget *tl_area;
+    GtkWidget *alpha_area;
+    GtkWidget *phase_area;
+    GtkWidget *group_delay_area;
+    GtkWidget *tramsnission_results_label;
+    GtkWidget *diagnostics_results_label;
+    GtkWidget *L_spin;
     GtkBuilder *builder;
     RingBuffer *rb;
 
@@ -79,6 +87,7 @@ typedef struct {
     //Stream state
     int is_streaming;
     int channel_mode; //detected input mode
+    int reference_loaded; //cached transmission_has_reference
 
     //signal params
     SignalParams signal_params;
@@ -707,6 +716,82 @@ static void on_draw_coherence(GtkDrawingArea *area, cairo_t *cr, const int width
     const GUIState *state = (GUIState*) user_data;
     draw_coherence_common(cr, width, height, analysis_get_coherence(), state->measure_num_bins, state->measurement_complete);
 }
+
+//15 beast arguments: TODOO: use less arguments (try split the function into two) ??
+static void draw_curve_with_axes(cairo_t *cr, const int width, const int height, const float *data, const int *valid_mask, const int num_bins,
+    const double y_min, const double y_max, const int y_log, const char *y_label, const char *y_unit, const double r, const double g, const double b, const char *no_data_msg)
+{
+    cairo_set_source_rgb(cr, 0.08, 0.08, 0.10);
+    cairo_paint(cr);
+
+    PlotFrame frame;
+    plot_frame_init(&frame, width, height, 65, 12, 20, 42);
+
+    const double nyquist = (double)SAMPLE_RATE * 0.5;
+    const AxisConfig x_axis = { .label = "Frequency", .unit = "Hz", .min_value = 20.0, .max_value = nyquist, .log_scale = 1, .num_ticks = 0 };
+    const AxisConfig y_axis = { .label = y_label, .unit = y_unit, .min_value = y_min, .max_value = y_max, .log_scale = y_log, .num_ticks = 5 };
+
+    plot_draw_axes(cr, &frame, &x_axis, &y_axis);
+
+    if (data == NULL || valid_mask == NULL || num_bins <= 1) {
+        cairo_set_source_rgb(cr, 0.55, 0.55, 0.60);
+        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(cr, 14);
+        cairo_move_to(cr, frame.plot_x + 20, frame.plot_y + frame.plot_h / 2.0 - 10);
+        cairo_show_text(cr, no_data_msg ? no_data_msg : "");
+        return;
+    }
+
+    cairo_save(cr);
+    cairo_rectangle(cr, frame.plot_x, frame.plot_y, frame.plot_w, frame.plot_h);
+    cairo_clip(cr);
+
+    cairo_set_source_rgb(cr, r, g, b);
+    cairo_set_line_width(cr, 1.6);
+
+    int started = 0;
+    int prev_valid = 0;
+    for (int i =1; i < num_bins; i++) {
+        if (!valid_mask[i]) {
+            prev_valid = 0;
+            continue;
+        }
+
+        const double hz = (double)i * (double)SAMPLE_RATE / ((double)(num_bins - 1) * 2.0);
+        if (hz < x_axis.min_value) {
+            continue;
+        }
+
+        double v = (double)data[i];
+        if (!isfinite(v)) {
+            prev_valid = 0;
+            continue;
+        }
+        if (y_log && v <= 0.0) {
+            prev_valid = 0;
+            continue;
+        }
+
+        if (v < y_min) v = y_min;
+        if (v > y_max) v = y_max;
+
+        const double px = plot_map_x(&frame, &x_axis, hz);
+        const double py = plot_map_y(&frame, &y_axis, v);
+
+        if (!started || !prev_valid) {
+            cairo_move_to(cr, px, py);
+            started = 1;
+        } else {
+            cairo_line_to(cr, px, py);
+        }
+        prev_valid = 1;
+    }
+    cairo_stroke(cr);
+    cairo_restore(cr);
+    //uuuuf!!
+}
+
+
 
 static gboolean update_plots(gpointer user_data)
 {
