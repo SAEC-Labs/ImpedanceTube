@@ -791,6 +791,46 @@ static void draw_curve_with_axes(cairo_t *cr, const int width, const int height,
     //uuuuf!!
 }
 
+static void on_draw_tl(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_TL_db() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -10.0, 80.0, 0, "TL", "dB", 0.3, 0.9, 0.7, msg);
+}
+
+static void on_draw_alpha(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_inferred_alpha() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -0.2, 1.2, 0, "α", "", 0.9, 0.7, 0.3, msg);
+}
+
+static void on_draw_phase(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_phase_unwrapped() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -40.0, 10.0, 0, "Phase", "rad", 0.4, 0.6, 1.0, msg);
+}
+
+static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_group_delay_us() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, msg);
+}
+
 
 
 static gboolean update_plots(gpointer user_data)
