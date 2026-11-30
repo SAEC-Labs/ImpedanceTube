@@ -59,6 +59,14 @@ int transmission_capture_reference(const float *G11, const float *G22, const flo
 
 int  transmission_has_reference(void);
 void transmission_clear_reference(void);
+
+/**
+ * Update the specimen thickness used in the phase correction exp(-jk0·L).
+ * Safe to call after capture/load. Re-run transmission_compute() afterwards
+ * if a sample measurement is already available.
+ */
+void transmission_set_thickness_m(double thickness_m);
+
 int  transmission_save_reference(const char *path);
 int  transmission_load_reference(const char *path);
 

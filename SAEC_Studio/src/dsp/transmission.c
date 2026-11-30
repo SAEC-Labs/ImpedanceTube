@@ -269,6 +269,19 @@ int transmission_get_num_bins(void) {
 double transmission_get_thickness_m(void) {
     return t_ctx.thickness_m;
 }
+
+void transmission_set_thickness_m(const double thickness_m) {
+    if (!t_ctx.initialized) {
+        return;
+    }
+    if (thickness_m <= 0.0) {
+        return;
+    }
+
+    t_ctx.thickness_m = thickness_m;
+    printf("transmission: thickness updated to %.4f m\n", thickness_m);
+}
+
 const TransmissionDiagnostics *transmission_get_diagnostics(void) {
     return &t_ctx.diag;
 }
