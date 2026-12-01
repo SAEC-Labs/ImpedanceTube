@@ -19,6 +19,7 @@
 
 #include "dsp/analyzer.h"
 #include "dsp/welch.h"
+#include "dsp/transmission.h"
 #include "plot_axes.h"
 
 //channel detection modes
@@ -53,6 +54,13 @@ typedef struct {
     GtkWidget *cancel_button;
     GtkWidget *start_stop_button;
     GtkWidget *rescan_button; //Ronald wanted this so much
+    GtkWidget *tl_area;
+    GtkWidget *alpha_area;
+    GtkWidget *phase_area;
+    GtkWidget *group_delay_area;
+    GtkWidget *transmission_results_label;
+    GtkWidget *diagnostics_results_label;
+    GtkWidget *L_spin;
     GtkBuilder *builder;
     RingBuffer *rb;
 
@@ -79,6 +87,7 @@ typedef struct {
     //Stream state
     int is_streaming;
     int channel_mode; //detected input mode
+    int reference_loaded; //cached transmission_has_reference
 
     //signal params
     SignalParams signal_params;
@@ -708,6 +717,240 @@ static void on_draw_coherence(GtkDrawingArea *area, cairo_t *cr, const int width
     draw_coherence_common(cr, width, height, analysis_get_coherence(), state->measure_num_bins, state->measurement_complete);
 }
 
+//15 beast arguments: TODOO: use less arguments (try split the function into two) ??
+static void draw_curve_with_axes(cairo_t *cr, const int width, const int height, const float *data, const int *valid_mask, const int num_bins,
+    const double y_min, const double y_max, const int y_log, const char *y_label, const char *y_unit, const double r, const double g, const double b, const char *no_data_msg)
+{
+    cairo_set_source_rgb(cr, 0.08, 0.08, 0.10);
+    cairo_paint(cr);
+
+    PlotFrame frame;
+    plot_frame_init(&frame, width, height, 65, 12, 20, 42);
+
+    const double nyquist = (double)SAMPLE_RATE * 0.5;
+    const AxisConfig x_axis = { .label = "Frequency", .unit = "Hz", .min_value = 20.0, .max_value = nyquist, .log_scale = 1, .num_ticks = 0 };
+    const AxisConfig y_axis = { .label = y_label, .unit = y_unit, .min_value = y_min, .max_value = y_max, .log_scale = y_log, .num_ticks = 5 };
+
+    plot_draw_axes(cr, &frame, &x_axis, &y_axis);
+
+    if (data == NULL || valid_mask == NULL || num_bins <= 1) {
+        cairo_set_source_rgb(cr, 0.55, 0.55, 0.60);
+        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(cr, 14);
+        cairo_move_to(cr, frame.plot_x + 20, frame.plot_y + frame.plot_h / 2.0 - 10);
+        cairo_show_text(cr, no_data_msg ? no_data_msg : "");
+        return;
+    }
+
+    cairo_save(cr);
+    cairo_rectangle(cr, frame.plot_x, frame.plot_y, frame.plot_w, frame.plot_h);
+    cairo_clip(cr);
+
+    cairo_set_source_rgb(cr, r, g, b);
+    cairo_set_line_width(cr, 1.6);
+
+    int started = 0;
+    int prev_valid = 0;
+    for (int i =1; i < num_bins; i++) {
+        if (!valid_mask[i]) {
+            prev_valid = 0;
+            continue;
+        }
+
+        const double hz = (double)i * (double)SAMPLE_RATE / ((double)(num_bins - 1) * 2.0);
+        if (hz < x_axis.min_value) {
+            continue;
+        }
+
+        double v = (double)data[i];
+        if (!isfinite(v)) {
+            prev_valid = 0;
+            continue;
+        }
+        if (y_log && v <= 0.0) {
+            prev_valid = 0;
+            continue;
+        }
+
+        if (v < y_min) v = y_min;
+        if (v > y_max) v = y_max;
+
+        const double px = plot_map_x(&frame, &x_axis, hz);
+        const double py = plot_map_y(&frame, &y_axis, v);
+
+        if (!started || !prev_valid) {
+            cairo_move_to(cr, px, py);
+            started = 1;
+        } else {
+            cairo_line_to(cr, px, py);
+        }
+        prev_valid = 1;
+    }
+    cairo_stroke(cr);
+    cairo_restore(cr);
+    //uuuuf!!
+}
+
+static void on_draw_tl(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_TL_db() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -10.0, 80.0, 0, "TL", "dB", 0.3, 0.9, 0.7, msg);
+}
+
+static void on_draw_alpha(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_inferred_alpha() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -0.2, 1.2, 0, "α", "", 0.9, 0.7, 0.3, msg);
+}
+
+static void on_draw_phase(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_phase_unwrapped() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -40.0, 10.0, 0, "Phase", "rad", 0.4, 0.6, 1.0, msg);
+}
+
+static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
+    (void)area;
+    const GUIState *state = (GUIState*) user_data;
+    const int ready = state->reference_loaded && state->measurement_complete;
+    const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+
+    draw_curve_with_axes(cr, width, height, ready ? transmission_get_group_delay_us() : NULL, ready ? transmission_get_tl_valid() : NULL,
+                         state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, msg);
+}
+
+/*esults text + L spin handler */
+
+static double tl_at_freq(const double hz_target, const int nb, const float *tl, const int *valid) {
+    const double df = (double)SAMPLE_RATE / (2.0 * (double)(nb - 1));
+    int b = (int)round(hz_target / df);
+
+    if (b < 1) {
+        b = 1;
+    }
+    if (b >= nb) {
+        b = nb - 1;
+    }
+    return valid[b] ? (double)tl[b] : 0.0;
+}
+
+static void update_transmission_results(GUIState *state) {
+    if (!state->reference_loaded) {
+        gtk_label_set_text(GTK_LABEL(state->transmission_results_label), "No reference loaded.\n\n" "Place 'reference.txt' in the working directory, then Measure.");
+        gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), "No reference loaded.");
+        return;
+    }
+
+    if (!state->measurement_complete) {
+        gtk_label_set_text(GTK_LABEL(state->transmission_results_label), "No measurement yet.\n\nClick 'Measure' to acquire a sample.");
+        gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), "No measurement yet.");
+        return;
+    }
+
+    const int nb = state->measure_num_bins;
+    const float *tl_db = transmission_get_TL_db();
+    const int *valid = transmission_get_tl_valid();
+
+    const double tl_125 = tl_at_freq(  125.0, nb, tl_db, valid);
+    const double tl_250 = tl_at_freq(  250.0, nb, tl_db, valid);
+    const double tl_500 = tl_at_freq(  500.0, nb, tl_db, valid);
+    const double tl_1k = tl_at_freq( 1000.0, nb, tl_db, valid);
+    const double tl_2k = tl_at_freq( 2000.0, nb, tl_db, valid);
+    const double tl_4k = tl_at_freq( 4000.0, nb, tl_db, valid);
+
+    //compute valid band locally from tl_valid[]
+    const double df_bin = (double)SAMPLE_RATE/ (2.0 * (double)(nb - 1));
+    double valid_min_hz = 0.0, valid_max_hz = 0.0;
+    int band_found = 0;
+
+    for (int i = 1; i < nb; i++) {
+        if (!valid[i]) {
+            continue;
+        }
+        const double hz = (double)i * df_bin;
+        if (!band_found) {
+            valid_min_hz = hz;
+            valid_max_hz = hz;
+            band_found = 1;
+        } else {
+            if (hz < valid_min_hz) valid_min_hz = hz;
+            if (hz > valid_max_hz) valid_max_hz = hz;
+        }
+    }
+
+    char buf_t[1024];
+    snprintf(buf_t, sizeof(buf_t),
+             "TL @  125 Hz : %6.2f dB\n"
+             "TL @  250 Hz : %6.2f dB\n"
+             "TL @  500 Hz : %6.2f dB\n"
+             "TL @   1 kHz : %6.2f dB\n"
+             "TL @   2 kHz : %6.2f dB\n"
+             "TL @   4 kHz : %6.2f dB\n"
+             "_______________________\n"
+             "Mean TL      : %6.2f dB\n"
+             "Min / Max    : %6.2f / %6.2f dB\n"
+             "Inferred α   : %6.3f\n"
+             "Negative-α bins : %d\n"
+             "Valid band   : %.0f – %.0f Hz\n"
+             "Valid bins   : %d / %d\n"
+             "Mean coherence : %.3f",
+             tl_125, tl_250, tl_500, tl_1k, tl_2k, tl_4k,
+             transmission_get_mean_tl_db(),
+             transmission_get_min_tl_db(),
+             transmission_get_max_tl_db(),
+             transmission_get_mean_alpha(),
+             transmission_get_num_negative_alpha_bins(),
+             valid_min_hz,valid_max_hz,
+             transmission_get_num_valid_tl_bins(), nb,
+             transmission_get_diagnostics()->mean_coherence);
+
+    gtk_label_set_text(GTK_LABEL(state->transmission_results_label), buf_t);
+
+    char buf_d[512];
+    snprintf(buf_d, sizeof(buf_d),
+             "Mean τ_g        : %7.2f µs\n"
+             "Phase span      : %7.3f rad\n"
+             "Valid bins      : %d / %d\n"
+             "Mean coherence  : %.3f",
+             transmission_get_mean_group_delay_us(),
+             transmission_get_phase_span_rad(),
+             transmission_get_num_valid_tl_bins(), nb,
+             transmission_get_diagnostics()->mean_coherence);
+
+    gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), buf_d);
+}
+
+static void on_L_spin_changed(GtkSpinButton *spin, gpointer user_data) {
+    GUIState *state = user_data;
+    const double L_mm = gtk_spin_button_get_value(spin);
+    const double L_m  = L_mm / 1000.0;
+
+    transmission_set_thickness_m(L_m);
+
+    if (state->reference_loaded && state->measurement_complete) {
+        transmission_compute(measure_get_G11(), measure_get_G22(), measure_get_G12_real(), measure_get_G12_imag(), SAMPLE_RATE);
+        update_transmission_results(state);
+
+        gtk_widget_queue_draw(state->tl_area);
+        gtk_widget_queue_draw(state->alpha_area);
+        gtk_widget_queue_draw(state->phase_area);
+        gtk_widget_queue_draw(state->group_delay_area);
+    }
+}
+
+
 static gboolean update_plots(gpointer user_data)
 {
     GUIState *state = user_data;
@@ -787,8 +1030,23 @@ static gboolean update_plots(gpointer user_data)
                              measure_get_G22(),
                              measure_get_G12_real(),
                              measure_get_G12_imag());
-            state->measurement_active   = 0;
-            state->measurement_complete = 1;
+            state->measurement_active = 0;
+            state->measurement_complete = 1; //Measurement complete ? proceed :
+
+            //Run transmission compute if reference is loaded
+            if (state->reference_loaded) {
+                transmission_compute(measure_get_G11(),
+                                     measure_get_G22(),
+                                     measure_get_G12_real(),
+                                     measure_get_G12_imag(),
+                                     SAMPLE_RATE);
+                update_transmission_results(state);
+
+                gtk_widget_queue_draw(state->tl_area);
+                gtk_widget_queue_draw(state->alpha_area);
+                gtk_widget_queue_draw(state->phase_area);
+                gtk_widget_queue_draw(state->group_delay_area);
+            }
 
             gtk_widget_queue_draw(state->h12_area);
             gtk_widget_queue_draw(state->coherence_area);
@@ -978,6 +1236,12 @@ static void setup_callbacks(GUIState *state) {
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->h12_area), on_draw_h12, state, NULL);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->coherence_area), on_draw_coherence, state, NULL);
 
+    //Transmissdion and diagnostics tabs
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->tl_area), on_draw_tl, state, NULL);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->alpha_area), on_draw_alpha, state, NULL);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->phase_area), on_draw_phase, state, NULL);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->group_delay_area), on_draw_group_delay, state, NULL);
+
     //buttons
     g_signal_connect(state->start_stop_button, "toggled", G_CALLBACK(on_start_stop_toggled), state);
     g_signal_connect(state->measure_button, "clicked", G_CALLBACK(on_measure_clicked), state);
@@ -1033,10 +1297,21 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     //Rescan button
     state->rescan_button = GTK_WIDGET(gtk_builder_get_object(builder, "rescan_button"));
 
+    //transmission and diagnostics widgets
+    state->tl_area = GTK_WIDGET(gtk_builder_get_object(builder, "tl_area"));
+    state->alpha_area = GTK_WIDGET(gtk_builder_get_object(builder, "alpha_area"));
+    state->phase_area = GTK_WIDGET(gtk_builder_get_object(builder, "phase_area"));
+    state->group_delay_area = GTK_WIDGET(gtk_builder_get_object(builder, "group_delay_area"));
+    state->transmission_results_label = GTK_WIDGET(gtk_builder_get_object(builder, "transmission_results_label"));
+    state->diagnostics_results_label = GTK_WIDGET(gtk_builder_get_object(builder, "diagnostics_results_label"));
+    state->L_spin = GTK_WIDGET(gtk_builder_get_object(builder, "L_spin"));
+
     if (!state->window || !state->waveform_area_ch1 || !state->waveform_area_ch2 || !state->spectrum_area_ch1 ||
         !state->spectrum_area_ch2 || !state->h12_area || !state->coherence_area || !state->waveform_col2 || !state->spectrum_col2 ||
         !state->device_combo || !state->signal_type_combo || !state->start_stop_button || !state->measure_button || !state->status_label ||
-        !state->generate_button || !state->cancel_button || !dialog || !state->rescan_button) {
+        !state->generate_button || !state->cancel_button || !dialog || !state->rescan_button || !state->tl_area || !state->alpha_area
+        || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label || !state->L_spin) {
+
         fprintf(stderr, "app_activate: Failed to get all widgets.\n");
         g_object_unref(builder);
         return;
@@ -1062,6 +1337,21 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
 
     //Setup drawing + button callbacks
     setup_callbacks(state);
+
+    //Try load reference if present, init L spin and cache ref flag
+    if (transmission_load_reference("reference.txt") == 0) {
+        printf("transmission: loaded default file 'reference.txt'\n");
+    }
+
+    state->reference_loaded = transmission_has_reference();
+
+    {
+        const double L_m = transmission_get_thickness_m();
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->L_spin), L_m * 1000.0);
+        g_signal_connect(state->L_spin, "value-changed", G_CALLBACK(on_L_spin_changed), state);
+    }
+
+    update_transmission_results(state);
 
     //Initialize signal parameters
     state->signal_params.type = SIGNAL_SINE;
@@ -1115,11 +1405,20 @@ int gui_run(const int argc, char **argv, RingBuffer *rb)
         return -1;
     }
 
+    if (transmission_init(measure_get_num_bins()) != 0) {
+        fprintf(stderr, "gui_run: transmission_init failed\n");
+        analysis_free();
+        measure_free();
+        return -1;
+    }
+
+
     GUIState *state = calloc(1, sizeof(GUIState));
     if (state == NULL) {
         fprintf(stderr, "gui_run: failed to allocate GUI state\n");
         measure_free();
         analysis_free();
+        transmission_free();
         return -1;
     }
 
@@ -1156,6 +1455,7 @@ int gui_run(const int argc, char **argv, RingBuffer *rb)
         free(state);
         measure_free();
         analysis_free();
+        transmission_free();
         return -1;
         }
 
@@ -1194,6 +1494,7 @@ int gui_run(const int argc, char **argv, RingBuffer *rb)
 
     measure_free();
     analysis_free();
+    transmission_free();
 
     return status;
 }
