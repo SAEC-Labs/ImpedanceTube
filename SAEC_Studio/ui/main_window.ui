@@ -252,8 +252,6 @@
                             </object>
                         </child>
 
-                    </object>
-
                     <!-- Tab 3: Transmission -->
                     <!-- CONTENT CHILD -->
                     <child>
@@ -496,6 +494,8 @@
                             <property name="label">Diagnostics</property>
                         </object>
                     </child>
+
+                    </object>
                 </child>
 
                 <!-- ============ Status Bar ============-->
