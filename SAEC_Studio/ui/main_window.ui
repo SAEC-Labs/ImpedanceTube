@@ -90,8 +90,7 @@
                         <property name="hexpand">True</property>
                         <property name="vexpand">True</property>
 
-                        <!-- Tab 1: Live -->
-                        <!-- CONTENT CHILD -->
+                        <!-- ==================== Tab 1: Live ==================== -->
                         <child>
                             <object class="GtkBox" id="live_tab_vbox">
                                 <property name="orientation">vertical</property>
@@ -198,15 +197,13 @@
                                 </child>
                             </object>
                         </child>
-                        <!-- TAB LABEL SECOND -->
                         <child type="tab">
                             <object class="GtkLabel">
                                 <property name="label">Live</property>
                             </object>
                         </child>
 
-                        <!-- Tab 2: Transfer Function -->
-                        <!-- CONTENT CHILD -->
+                        <!-- ==================== Tab 2: Transfer Function ==================== -->
                         <child>
                             <object class="GtkBox" id="transfer_tab_vbox">
                                 <property name="orientation">vertical</property>
@@ -245,15 +242,13 @@
                                 </child>
                             </object>
                         </child>
-                        <!-- TAB LABEL SECOND -->
                         <child type="tab">
                             <object class="GtkLabel">
                                 <property name="label">Transfer Function</property>
                             </object>
                         </child>
 
-                        <!-- Tab 3: Transmission -->
-                        <!-- CONTENT CHILD -->
+                        <!-- ==================== Tab 3: Transmission ==================== -->
                         <child>
                             <object class="GtkScrolledWindow">
                                 <property name="hscrollbar-policy">never</property>
@@ -333,51 +328,98 @@
                                             </object>
                                         </child>
 
-                                        <!-- Results + Notes -->
+                                        <!-- Results + Notes Row -->
                                         <child>
                                             <object class="GtkBox" id="transmission_results_row">
                                                 <property name="orientation">horizontal</property>
                                                 <property name="spacing">8</property>
                                                 <property name="homogeneous">True</property>
                                                 <property name="margin-top">4</property>
+                                                <property name="height-request">180</property>
+
+                                                <!-- Results Frame -->
                                                 <child>
                                                     <object class="GtkFrame" id="transmission_results_frame">
                                                         <property name="label">Results</property>
                                                         <child>
-                                                            <object class="GtkLabel" id="transmission_results_label">
-                                                                <property name="label">No measurement yet.</property>
-                                                                <property name="halign">start</property>
-                                                                <property name="valign">start</property>
-                                                                <property name="wrap">True</property>
-                                                                <property name="selectable">True</property>
-                                                                <property name="xalign">0</property>
-                                                                <property name="margin-start">6</property>
-                                                                <property name="margin-end">6</property>
-                                                                <property name="margin-top">4</property>
-                                                                <property name="margin-bottom">4</property>
-                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                            <object class="GtkScrolledWindow">
+                                                                <property name="hscrollbar-policy">never</property>
+                                                                <property name="vscrollbar-policy">automatic</property>
+                                                                <child>
+                                                                    <object class="GtkLabel" id="transmission_results_label">
+                                                                        <property name="label">No measurement yet.</property>
+                                                                        <property name="halign">start</property>
+                                                                        <property name="valign">start</property>
+                                                                        <property name="wrap">True</property>
+                                                                        <property name="selectable">True</property>
+                                                                        <property name="xalign">0</property>
+                                                                        <property name="margin-start">6</property>
+                                                                        <property name="margin-end">6</property>
+                                                                        <property name="margin-top">4</property>
+                                                                        <property name="margin-bottom">4</property>
+                                                                        <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                    </object>
+                                                                </child>
                                                             </object>
                                                         </child>
                                                     </object>
                                                 </child>
+
+                                                <!-- Notes Frame -->
                                                 <child>
                                                     <object class="GtkFrame" id="transmission_notes_frame">
                                                         <property name="label">Notes</property>
                                                         <child>
-                                                            <object class="GtkLabel" id="transmission_notes_label">
-                                                                <property name="label">TL under the matched-wave assumption (R ≈ 0).
-                                                                    α is INFERRED from energy balance (α = 1 − |Tp|²), not an independently measured absorption coefficient.
-                                                                    Negative α at a bin means the assumption fails there (reflections dominate).
-                                                                    Valid band is limited by the coherence gate (γ² &gt; 0.80).</property>
-                                                                <property name="halign">start</property>
-                                                                <property name="valign">start</property>
-                                                                <property name="wrap">True</property>
-                                                                <property name="xalign">0</property>
-                                                                <property name="margin-start">6</property>
-                                                                <property name="margin-end">6</property>
-                                                                <property name="margin-top">4</property>
-                                                                <property name="margin-bottom">4</property>
-                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                            <object class="GtkScrolledWindow">
+                                                                <property name="hscrollbar-policy">never</property>
+                                                                <property name="vscrollbar-policy">automatic</property>
+                                                                <child>
+                                                                    <object class="GtkBox" id="transmission_notes_vbox">
+                                                                        <property name="orientation">vertical</property>
+                                                                        <property name="spacing">6</property>
+                                                                        <property name="margin-start">6</property>
+                                                                        <property name="margin-end">6</property>
+                                                                        <property name="margin-top">4</property>
+                                                                        <property name="margin-bottom">4</property>
+
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">TL under the matched-wave assumption (R ≈ 0).</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">α is INFERRED from energy balance (α = 1 − |Tp|²), not an independently measured absorption coefficient.</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">Negative α at a bin means the assumption fails there (reflections dominate).</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">Valid band is limited by the coherence gate (γ² &gt; 0.80).</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                    </object>
+                                                                </child>
                                                             </object>
                                                         </child>
                                                     </object>
@@ -388,15 +430,13 @@
                                 </child>
                             </object>
                         </child>
-                        <!-- TAB LABEL SECOND -->
                         <child type="tab">
                             <object class="GtkLabel">
                                 <property name="label">Transmission</property>
                             </object>
                         </child>
 
-                        <!-- Tab 4: Diagnostics -->
-                        <!-- CONTENT CHILD -->
+                        <!-- ==================== Tab 4: Diagnostics ==================== -->
                         <child>
                             <object class="GtkScrolledWindow">
                                 <property name="hscrollbar-policy">never</property>
@@ -440,50 +480,98 @@
                                             </object>
                                         </child>
 
+                                        <!-- Results + Notes Row -->
                                         <child>
                                             <object class="GtkBox" id="diagnostics_results_row">
                                                 <property name="orientation">horizontal</property>
                                                 <property name="spacing">8</property>
                                                 <property name="homogeneous">True</property>
                                                 <property name="margin-top">4</property>
+                                                <property name="height-request">180</property>
+
+                                                <!-- Results Frame -->
                                                 <child>
                                                     <object class="GtkFrame" id="diagnostics_results_frame">
                                                         <property name="label">Results</property>
                                                         <child>
-                                                            <object class="GtkLabel" id="diagnostics_results_label">
-                                                                <property name="label">No measurement yet.</property>
-                                                                <property name="halign">start</property>
-                                                                <property name="valign">start</property>
-                                                                <property name="wrap">True</property>
-                                                                <property name="selectable">True</property>
-                                                                <property name="xalign">0</property>
-                                                                <property name="margin-start">6</property>
-                                                                <property name="margin-end">6</property>
-                                                                <property name="margin-top">4</property>
-                                                                <property name="margin-bottom">4</property>
-                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                            <object class="GtkScrolledWindow">
+                                                                <property name="hscrollbar-policy">never</property>
+                                                                <property name="vscrollbar-policy">automatic</property>
+                                                                <child>
+                                                                    <object class="GtkLabel" id="diagnostics_results_label">
+                                                                        <property name="label">No measurement yet.</property>
+                                                                        <property name="halign">start</property>
+                                                                        <property name="valign">start</property>
+                                                                        <property name="wrap">True</property>
+                                                                        <property name="selectable">True</property>
+                                                                        <property name="xalign">0</property>
+                                                                        <property name="margin-start">6</property>
+                                                                        <property name="margin-end">6</property>
+                                                                        <property name="margin-top">4</property>
+                                                                        <property name="margin-bottom">4</property>
+                                                                        <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                    </object>
+                                                                </child>
                                                             </object>
                                                         </child>
                                                     </object>
                                                 </child>
+
+                                                <!-- Notes Frame -->
                                                 <child>
                                                     <object class="GtkFrame" id="diagnostics_notes_frame">
                                                         <property name="label">Notes</property>
                                                         <child>
-                                                            <object class="GtkLabel" id="diagnostics_notes_label">
-                                                                <property name="label">Phase is unwrapped sequentially; gaps carry forward the last valid value.
-                                                                    Group delay uses a central difference on the 5-bin moving-averaged phase.
-                                                                    Sharp peaks in τ_g are real features near resonances (energy storage).
-                                                                    Negative values indicate local phase advance — physically meaningful, not errors.</property>
-                                                                <property name="halign">start</property>
-                                                                <property name="valign">start</property>
-                                                                <property name="wrap">True</property>
-                                                                <property name="xalign">0</property>
-                                                                <property name="margin-start">6</property>
-                                                                <property name="margin-end">6</property>
-                                                                <property name="margin-top">4</property>
-                                                                <property name="margin-bottom">4</property>
-                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                            <object class="GtkScrolledWindow">
+                                                                <property name="hscrollbar-policy">never</property>
+                                                                <property name="vscrollbar-policy">automatic</property>
+                                                                <child>
+                                                                    <object class="GtkBox" id="diagnostics_notes_vbox">
+                                                                        <property name="orientation">vertical</property>
+                                                                        <property name="spacing">6</property>
+                                                                        <property name="margin-start">6</property>
+                                                                        <property name="margin-end">6</property>
+                                                                        <property name="margin-top">4</property>
+                                                                        <property name="margin-bottom">4</property>
+
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">Phase is unwrapped sequentially; gaps carry forward the last valid value.</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">Group delay uses a central difference on the 5-bin moving-averaged phase.</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">Sharp peaks in τ_g are real features near resonances (energy storage).</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                        <child>
+                                                                            <object class="GtkLabel">
+                                                                                <property name="label">Negative values indicate local phase advance — physically meaningful, not errors.</property>
+                                                                                <property name="halign">start</property>
+                                                                                <property name="wrap">True</property>
+                                                                                <property name="xalign">0</property>
+                                                                                <attributes><attribute name="scale" value="0.85"/></attributes>
+                                                                            </object>
+                                                                        </child>
+                                                                    </object>
+                                                                </child>
                                                             </object>
                                                         </child>
                                                     </object>
@@ -494,7 +582,6 @@
                                 </child>
                             </object>
                         </child>
-                        <!-- TAB LABEL SECOND -->
                         <child type="tab">
                             <object class="GtkLabel">
                                 <property name="label">Diagnostics</property>
