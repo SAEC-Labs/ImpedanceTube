@@ -58,7 +58,7 @@ typedef struct {
     GtkWidget *alpha_area;
     GtkWidget *phase_area;
     GtkWidget *group_delay_area;
-    GtkWidget *tramsnission_results_label;
+    GtkWidget *transmission_results_label;
     GtkWidget *diagnostics_results_label;
     GtkWidget *L_spin;
     GtkBuilder *builder;
@@ -831,6 +831,105 @@ static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int wid
                          state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, msg);
 }
 
+/*esults text + L spin handler */
+
+static double tl_at_freq(const double hz_target, const int nb, const float *tl, const int *valid) {
+    const double df = (double)SAMPLE_RATE / (2.0 * (double)(nb - 1));
+    int b = (int)round(hz_target / df);
+
+    if (b < 1) {
+        b = 1;
+    }
+    if (b >= nb) {
+        b = nb - 1;
+    }
+    return valid[b] ? (double)tl[b] : 0.0;
+}
+
+static void update_transmission_results(GUIState *state) {
+    if (!state->reference_loaded) {
+        gtk_label_set_text(GTK_LABEL(state->transmission_results_label), "No reference loaded.\n\n" "Place 'reference.txt' in the working directory, then Measure.");
+        gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), "No reference loaded.");
+        return;
+    }
+
+    if (!state->measurement_complete) {
+        gtk_label_set_text(GTK_LABEL(state->transmission_results_label), "No measurement yet.\n\nClick 'Measure' to acquire a sample.");
+        gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), "No measurement yet.");
+        return;
+    }
+
+    const int nb = state->measure_num_bins;
+    const float *tl_db = transmission_get_TL_db();
+    const int *valid = transmission_get_tl_valid();
+
+    const double tl_125 = tl_at_freq(  125.0, nb, tl_db, valid);
+    const double tl_250 = tl_at_freq(  250.0, nb, tl_db, valid);
+    const double tl_500 = tl_at_freq(  500.0, nb, tl_db, valid);
+    const double tl_1k = tl_at_freq( 1000.0, nb, tl_db, valid);
+    const double tl_2k = tl_at_freq( 2000.0, nb, tl_db, valid);
+    const double tl_4k = tl_at_freq( 4000.0, nb, tl_db, valid);
+
+    char buf_t[1024];
+    snprintf(buf_t, sizeof(buf_t),
+             "TL @  125 Hz : %6.2f dB\n"
+             "TL @  250 Hz : %6.2f dB\n"
+             "TL @  500 Hz : %6.2f dB\n"
+             "TL @   1 kHz : %6.2f dB\n"
+             "TL @   2 kHz : %6.2f dB\n"
+             "TL @   4 kHz : %6.2f dB\n"
+             "_______________________\n"
+             "Mean TL      : %6.2f dB\n"
+             "Min / Max    : %6.2f / %6.2f dB\n"
+             "Inferred α   : %6.3f\n"
+             "Negative-α bins : %d\n"
+             "Valid band   : %.0f – %.0f Hz\n"
+             "Valid bins   : %d / %d\n"
+             "Mean coherence : %.3f",
+             tl_125, tl_250, tl_500, tl_1k, tl_2k, tl_4k,
+             transmission_get_mean_tl_db(),
+             transmission_get_min_tl_db(),
+             transmission_get_max_tl_db(),
+             transmission_get_mean_alpha(),
+             transmission_get_num_negative_alpha_bins(),
+             transmission_get_diagnostics()->min_freq_hz,
+             transmission_get_diagnostics()->max_freq_hz,
+             transmission_get_num_valid_tl_bins(), nb,
+             transmission_get_diagnostics()->mean_coherence);
+
+    gtk_label_set_text(GTK_LABEL(state->transmission_results_label), buf_t);
+
+    char buf_d[512];
+    snprintf(buf_d, sizeof(buf_d),
+             "Mean τ_g        : %7.2f µs\n"
+             "Phase span      : %7.3f rad\n"
+             "Valid bins      : %d / %d\n"
+             "Mean coherence  : %.3f",
+             transmission_get_mean_group_delay_us(),
+             transmission_get_phase_span_rad(),
+             transmission_get_num_valid_tl_bins(), nb,
+             transmission_get_diagnostics()->mean_coherence);
+
+    gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), buf_d);
+}
+
+static void on_L_spin_changed(GtkSpinButton *spin, gpointer user_data) {
+    GUIState *state = user_data;
+    const double L_mm = gtk_spin_button_get_value(spin);
+    const double L_m  = L_mm / 1000.0;
+
+    transmission_set_thickness_m(L_m);
+
+    if (state->reference_loaded && state->measurement_complete) {
+        transmission_compute(measure_get_G11(), measure_get_G22(), measure_get_G12_real(), measure_get_G12_imag(), SAMPLE_RATE);
+        update_transmission_results(state);
+
+        gtk_widget_queue_draw(state->tl_area);
+        gtk_widget_queue_draw(state->alpha_area);
+        gtk_widget_queue_draw(state->phase_area);
+        gtk_widget_queue_draw(state->group_delay_area);
+    }
+}
 
 
 static gboolean update_plots(gpointer user_data)
