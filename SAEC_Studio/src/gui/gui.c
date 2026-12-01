@@ -1031,7 +1031,7 @@ static gboolean update_plots(gpointer user_data)
                              measure_get_G12_real(),
                              measure_get_G12_imag());
             state->measurement_active = 0;
-            state->measurement_complete = 1;
+            state->measurement_complete = 1; //Measurement complete ? proceed :
 
             //Run transmission compute if reference is loaded
             if (state->reference_loaded) {
