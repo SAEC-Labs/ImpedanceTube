@@ -137,35 +137,32 @@ int experiment_save_json(const ExperimentConfig *cfg, const char *path) {
     return 0;
 }
 
-/* Extract a float array from a JSON string */
-static int parse_json_array(const char *line, float *arr, int max_bins) {
-    const char *p = strchr(line, '[');
-
-    if  (!p) {
-        return 0;
-    }
-    p++; //skip '['
-
+/* Parse floats starting from pointer p until ']' or end of buffer.
+ * Skips whitespace, commas, and newlines. Stops cleanly at ']'.
+ */
+static int parse_floats_from_ptr(const char *p, float *arr, int max_bins)
+{
     int count = 0;
     char *endptr;
-
-    while (count < max_bins) {
-        double val = strtod(p, &endptr);
-        if (p == endptr) {
-            break; //no conversion
-        }
-        arr[count++] = (float)val;
-        while (*p == ',' || *p == ' ' || *p == '\n' || *p == '\r') {
+    while (count < max_bins && p && *p) {
+        while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r' || *p == '\t') {
             p++;
         }
-        if (*p == ']') {
+        if (*p == ']' || *p == '\0') {
             break;
         }
+        double val = strtod(p, &endptr);
+        if (p == endptr) {
+            break; //no valid number
+        }
+        arr[count++] = (float)val;
+        p = endptr;
     }
     return count;
 }
 
-int experiment_load_json(ExperimentConfig *cfg, const char *path) {
+int experiment_load_json(ExperimentConfig *cfg, const char *path)
+{
     if (!cfg || !path) {
         return -1;
     }
@@ -175,14 +172,43 @@ int experiment_load_json(ExperimentConfig *cfg, const char *path) {
         return -1;
     }
 
+    //Zero existing buffers in case caller reused the struct
+    for (int i = 0; i < cfg->num_bins; i++) {
+        cfg->ref_real[i] = 0.0f;
+        cfg->ref_imag[i] = 0.0f;
+    }
+
     char line[4096];
+
+    //State machine: 0 = not in array, 1 = h12_real, 2 = h12_imag
+    int array_mode = 0;
+    int loaded_count = 0;
+
     while (fgets(line, sizeof(line), f)) {
-        //Simple state machine based on-line content
+        //Mid-array: keep reading floats until ']'
+        if (array_mode == 1) {
+            int remaining = cfg->num_bins - loaded_count;
+            if (remaining > 0) {
+                loaded_count += parse_floats_from_ptr( line, cfg->ref_real + loaded_count, remaining);
+            }
+            if (strchr(line, ']')) array_mode = 0;
+            continue;
+        }
+        if (array_mode == 2) {
+            int remaining = cfg->num_bins - loaded_count;
+            if (remaining > 0) {
+                loaded_count += parse_floats_from_ptr( line, cfg->ref_imag + loaded_count, remaining);
+            }
+            if (strchr(line, ']')) array_mode = 0;
+            continue;
+        }
+
+        //Standard key value parsing
         if (strstr(line, "\"name\":")) {
-            const char *start = strchr(line, ':');
-            const char *q1 = strchr(start, '"');
+            char *start = strchr(line, ':');
+            char *q1 = strchr(start, '"');
             if (q1) {
-                const char *q2 = strchr(q1 + 1, '"');
+                char *q2 = strchr(q1 + 1, '"');
                 if (q2) {
                     int len = q2 - (q1 + 1);
                     if (len >= (int)sizeof(cfg->specimen_name)) {
@@ -193,30 +219,51 @@ int experiment_load_json(ExperimentConfig *cfg, const char *path) {
                 }
             }
         }
-        else if (strstr(line, "\"thickness_m\":")) sscanf(line, " %*[^:]: %lf", &cfg->thickness_m);
-        else if (strstr(line, "\"diameter_m\":"))  sscanf(line, " %*[^:]: %lf", &cfg->tube_diameter_m);
-        else if (strstr(line, "\"du_m\":"))        sscanf(line, " %*[^:]: %lf", &cfg->du_m);
-        else if (strstr(line, "\"dd_m\":"))        sscanf(line, " %*[^:]: %lf", &cfg->dd_m);
+        else if (strstr(line, "\"thickness_m\":"))   sscanf(line, " %*[^:]: %lf", &cfg->thickness_m);
+        else if (strstr(line, "\"diameter_m\":"))    sscanf(line, " %*[^:]: %lf", &cfg->tube_diameter_m);
+        else if (strstr(line, "\"du_m\":"))          sscanf(line, " %*[^:]: %lf", &cfg->du_m);
+        else if (strstr(line, "\"dd_m\":"))          sscanf(line, " %*[^:]: %lf", &cfg->dd_m);
         else if (strstr(line, "\"temperature_c\":")) sscanf(line, " %*[^:]: %lf", &cfg->temperature_c);
 
         else if (strstr(line, "\"has_reference\":"))  sscanf(line, " %*[^:]: %d", &cfg->has_reference);
-        else if (strstr(line, "\"num_bins\":"))       sscanf(line, " %*[^:]: %d", &cfg->num_bins);
+        else if (strstr(line, "\"num_bins\":")) {
+            int nb = 0;
+            if (sscanf(line, " %*[^:]: %d", &nb) == 1 && nb > 0 && nb != cfg->num_bins) {
+                //Defensive: reallocate if file declares a different bin count
+                free(cfg->ref_real);
+                free(cfg->ref_imag);
+                cfg->num_bins = nb;
+                cfg->ref_real = (float*)calloc(nb, sizeof(float));
+                cfg->ref_imag = (float*)calloc(nb, sizeof(float));
+            }
+        }
         else if (strstr(line, "\"valid_bins\":"))     sscanf(line, " %*[^:]: %d", &cfg->valid_bins);
         else if (strstr(line, "\"mean_coherence\":")) sscanf(line, " %*[^:]: %lf", &cfg->mean_coherence);
 
+        //Array start
         else if (strstr(line, "\"h12_real\":")) {
-            /* Note: Array might span multiple lines in reality, but our writer
-               packs it onto one line, with wraps. We read the rest of the file
-               specifically if we hit an array. */
-            parse_json_array(line, cfg->ref_real, cfg->num_bins);
-            //If it didn't get everything, read the next lines
-            int parsed = 0;
-            for(int i=0; i<cfg->num_bins; i++) if(cfg->ref_real[i] != 0.0f) parsed++;
-            // Simple fallback: if array is huge, we'd need a more robust parser.
-            // For our generated file, it's formatted to fit within a few lines.
+            array_mode = 1;
+            loaded_count = 0;
+            const char *p = strchr(line, '[');
+            if (p) {
+                p++;
+                loaded_count = parse_floats_from_ptr(p, cfg->ref_real, cfg->num_bins);
+            }
+            if (strchr(p ? p : line, ']')) {
+                array_mode = 0;
+            }
         }
         else if (strstr(line, "\"h12_imag\":")) {
-            parse_json_array(line, cfg->ref_imag, cfg->num_bins);
+            array_mode = 2;
+            loaded_count = 0;
+            const char *p = strchr(line, '[');
+            if (p) {
+                p++;
+                loaded_count = parse_floats_from_ptr(p, cfg->ref_imag, cfg->num_bins);
+            }
+            if (strchr(p ? p : line, ']')) {
+                array_mode = 0;
+            }
         }
     }
     fclose(f);
@@ -229,6 +276,56 @@ int experiment_load_json(ExperimentConfig *cfg, const char *path) {
 /**
  * Selftest
  */
+void experiment_selftest(void) {
+    printf("\n===== experiment_selftest =====\n");
+    ExperimentConfig cfg_out, cfg_in;
+
+    experiment_init(&cfg_out, 1025);
+
+    strncpy(cfg_out.specimen_name, "Test_Specimen_A", sizeof(cfg_out.specimen_name) - 1);
+    cfg_out.thickness_m = 0.033;
+    cfg_out.tube_diameter_m = 0.114;
+    cfg_out.temperature_c = 24.5;
+
+    experiment_update_derived(&cfg_out);
+
+    cfg_out.has_reference = 1;
+    cfg_out.valid_bins = 1000;
+    cfg_out.mean_coherence = 0.987;
+
+    //Fill a few bins with dummy data
+    for (int i = 0; i < 1025; i++) {
+        cfg_out.ref_real[i] = (float)i * 0.1f;
+        cfg_out.ref_imag[i] = (float)i * -0.05f;
+    }
+
+    const char *test_path = "/tmp/saec_experiment_test.json";
+    const int save_rc = experiment_save_json(&cfg_out, test_path);
+
+    experiment_init(&cfg_in, 1025);
+    const int load_rc = experiment_load_json(&cfg_in, test_path);
+
+    int pass = 1;
+    if (save_rc != 0 || load_rc != 0) pass = 0;
+    if (strcmp(cfg_out.specimen_name, cfg_in.specimen_name) != 0) pass = 0;
+    if (fabs(cfg_out.thickness_m - cfg_in.thickness_m) > 1e-5) pass = 0;
+    if (fabs(cfg_out.temperature_c - cfg_in.temperature_c) > 1e-5) pass = 0;
+    if (fabs(cfg_out.speed_of_sound_mps - cfg_in.speed_of_sound_mps) > 1e-5) pass = 0;
+    if (cfg_out.has_reference != cfg_in.has_reference) pass = 0;
+    if (fabsf(cfg_out.ref_real[100] - cfg_in.ref_real[100]) > 1e-5) pass = 0;
+    if (fabsf(cfg_out.ref_imag[500] - cfg_in.ref_imag[500]) > 1e-5) pass = 0;
+
+    printf("[exp T1] save/load roundtrip: %s\n", pass ? "PASS" : "FAIL");
+    if (!pass) {
+        printf("  name: %s vs %s\n", cfg_out.specimen_name, cfg_in.specimen_name);
+        printf("  thick: %.4f vs %.4f\n", cfg_out.thickness_m, cfg_in.thickness_m);
+        printf("  ref[100]: %.4f vs %.4f\n", cfg_out.ref_real[100], cfg_in.ref_real[100]);
+    }
+
+    experiment_free(&cfg_out);
+    experiment_free(&cfg_in);
+    printf("===== experiment_selftest complete =====\n\n");
+}
 
 
 

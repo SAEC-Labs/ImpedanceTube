@@ -13,6 +13,7 @@
 #include "src/audio.h"
 #include "src/gui/gui.h"
 #include "dsp/transmission.h"
+#include "src/experiment.h"
 
 //signal handler for nice termination with Ctrl+C
 
@@ -71,6 +72,8 @@ int main(int argc, char **argv) {
     //return 0; //exite after self test
     //transmission_selftest();
     //return 0;
+    experiment_selftest();
+    return 0;
 
     //Launch GUI: blocks until window is closed
     printf("Launching GUI...\n\n");
