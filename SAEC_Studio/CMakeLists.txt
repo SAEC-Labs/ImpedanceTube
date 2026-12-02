@@ -65,6 +65,8 @@ add_executable(SAEC_Studio main.c
         src/gui/plot_axes.h
         src/dsp/transmission.c
         src/dsp/transmission.h
+        src/experiment.c
+        src/experiment.h
 )
 
 # Link the libs
