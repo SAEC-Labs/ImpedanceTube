@@ -57,6 +57,14 @@ void transmission_free(void);
 int transmission_capture_reference(const float *G11, const float *G22, const float *G12_real, const float *G12_imag, double thickness_m, int sample_rate);
 
 
+/**
+ * Restore a reference H12 directly (used when loading a saved experiment JSON).
+ * Bins with magnitude below 1e-8 are marked invalid.
+ * @return 0 on success, -1 on error.
+ */
+int  transmission_set_reference_from_h12(const float *h12_real, const float *h12_imag, double thickness_m, int sample_rate, int num_bins, int valid_bins, double mean_coherence);
+
+
 int  transmission_has_reference(void);
 void transmission_clear_reference(void);
 

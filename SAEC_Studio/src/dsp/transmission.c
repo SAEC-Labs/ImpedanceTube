@@ -260,6 +260,46 @@ int transmission_capture_reference(const float *G11, const float *G22, const flo
     return 0;
 }
 
+int transmission_set_reference_from_h12(const float *h12_real, const float *h12_imag, double thickness_m, int sample_rate, int num_bins, int valid_bins, double mean_coherence) {
+    if (!t_ctx.initialized || !h12_real || !h12_imag) {
+        return -1;
+    }
+    if (thickness_m <= 0.0 || sample_rate <= 0) {
+        return -1;
+    }
+    if (num_bins != t_ctx.num_bins) {
+        fprintf(stderr, "transmission_set_reference_from_h12: bin count mismatch\n");
+        return -1;
+    }
+
+    t_ctx.thickness_m = thickness_m;
+    t_ctx.sample_rate = sample_rate;
+
+    int valid = 0;
+    for (int i = 0; i < t_ctx.num_bins; i++) {
+        double mag_sq = (double)h12_real[i] * h12_real[i] + (double)h12_imag[i] * h12_imag[i];
+
+        if (i == 0 || mag_sq < 1e-16) {
+            t_ctx.h12_ref_re[i] = 0.0f;
+            t_ctx.h12_ref_im[i] = 0.0f;
+            t_ctx.h12_ref_valid[i] = 0;
+        } else {
+            t_ctx.h12_ref_re[i] = h12_real[i];
+            t_ctx.h12_ref_im[i] = h12_imag[i];
+            t_ctx.h12_ref_valid[i] = 1;
+            valid++;
+        }
+    }
+
+    t_ctx.diag.num_valid_bins = (valid_bins > 0) ? valid_bins: valid;
+    t_ctx.diag.mean_coherence = mean_coherence;
+    set_timestamp(t_ctx.diag.timestamp, sizeof(t_ctx.diag.timestamp));
+    t_ctx.has_reference = (valid > 0);
+
+    printf("transmission: reference restored from H12 (%d valid bins)\n", valid);
+    return 0;
+}
+
 int transmission_has_reference(void) {
     return t_ctx.has_reference;
 }
