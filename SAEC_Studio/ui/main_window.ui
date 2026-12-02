@@ -43,6 +43,13 @@
                                 <property name="tooltip-text">Rescan audio devices</property>
                             </object>
                         </child>
+                        <child>
+                            <object class="GtkButton" id="setup_button">
+                                <property name="label">⚙ Setup</property>
+                                <property name="hexpand">False</property>
+                                <property name="tooltip-text">Experiment setup &amp; reference capture</property>
+                            </object>
+                        </child>
 
                         <!-- Device group: label + dropdown tightly bound -->
                         <child>
