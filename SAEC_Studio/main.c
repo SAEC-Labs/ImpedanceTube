@@ -72,8 +72,8 @@ int main(int argc, char **argv) {
     //return 0; //exite after self test
     //transmission_selftest();
     //return 0;
-    experiment_selftest();
-    return 0;
+    //experiment_selftest();
+    //return 0;
 
     //Launch GUI: blocks until window is closed
     printf("Launching GUI...\n\n");
