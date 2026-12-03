@@ -269,39 +269,6 @@
                                         <property name="margin-top">5</property>
                                         <property name="margin-bottom">5</property>
 
-                                        <!-- Inline L control -->
-                                        <child>
-                                            <object class="GtkBox" id="transmission_L_box">
-                                                <property name="orientation">horizontal</property>
-                                                <property name="spacing">6</property>
-                                                <property name="halign">start</property>
-                                                <child>
-                                                    <object class="GtkLabel" id="transmission_L_label">
-                                                        <property name="label">Specimen thickness L:</property>
-                                                    </object>
-                                                </child>
-                                                <child>
-                                                    <object class="GtkSpinButton" id="L_spin">
-                                                        <property name="adjustment">
-                                                            <object class="GtkAdjustment">
-                                                                <property name="lower">1.0</property>
-                                                                <property name="upper">500.0</property>
-                                                                <property name="step-increment">1.0</property>
-                                                                <property name="page-increment">10.0</property>
-                                                                <property name="value">25.0</property>
-                                                            </object>
-                                                        </property>
-                                                        <property name="digits">1</property>
-                                                        <property name="width-chars">7</property>
-                                                    </object>
-                                                </child>
-                                                <child>
-                                                    <object class="GtkLabel" id="transmission_L_unit">
-                                                        <property name="label">mm</property>
-                                                    </object>
-                                                </child>
-                                            </object>
-                                        </child>
 
                                         <!-- TL plot -->
                                         <child>

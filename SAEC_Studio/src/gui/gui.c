@@ -61,7 +61,6 @@ typedef struct {
     GtkWidget *group_delay_area;
     GtkWidget *transmission_results_label;
     GtkWidget *diagnostics_results_label;
-    GtkWidget *L_spin;
     GtkBuilder *builder;
     RingBuffer *rb;
 
@@ -954,27 +953,6 @@ static void update_transmission_results(GUIState *state) {
     gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), buf_d);
 }
 
-static void on_L_spin_changed(GtkSpinButton *spin, gpointer user_data) {
-    GUIState *state = user_data;
-    const double L_mm = gtk_spin_button_get_value(spin);
-    const double L_m  = L_mm / 1000.0;
-
-    transmission_set_thickness_m(L_m);
-
-    if (state->experiment) {
-        state->experiment->thickness_m = L_m;   //keep config in sync
-    }
-
-    if (state->reference_loaded && state->measurement_complete) {
-        transmission_compute(measure_get_G11(), measure_get_G22(), measure_get_G12_real(), measure_get_G12_imag(), SAMPLE_RATE);
-        update_transmission_results(state);
-
-        gtk_widget_queue_draw(state->tl_area);
-        gtk_widget_queue_draw(state->alpha_area);
-        gtk_widget_queue_draw(state->phase_area);
-        gtk_widget_queue_draw(state->group_delay_area);
-    }
-}
 
 static void setup_update_derived_labels(GUIState *state) {
     const double T = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_temp_spin));
@@ -1105,7 +1083,7 @@ static void on_setup_save_clicked(GtkButton *button, gpointer user_data) {
         //Sync GUI state
         state->reference_loaded = state->experiment->has_reference;
 
-        gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->L_spin), state->experiment->thickness_m * 1000.0);
+
         transmission_set_thickness_m(state->experiment->thickness_m);
 
         update_transmission_results(state);
@@ -1565,7 +1543,6 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     state->group_delay_area           = GTK_WIDGET(gtk_builder_get_object(builder, "group_delay_area"));
     state->transmission_results_label = GTK_WIDGET(gtk_builder_get_object(builder, "transmission_results_label"));
     state->diagnostics_results_label  = GTK_WIDGET(gtk_builder_get_object(builder, "diagnostics_results_label"));
-    state->L_spin                     = GTK_WIDGET(gtk_builder_get_object(builder, "L_spin"));
 
     //Setip dialog widgets
     state->setup_button           = GTK_WIDGET(gtk_builder_get_object(builder, "setup_button"));
@@ -1588,7 +1565,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
         || !state->spectrum_area_ch2 || !state->h12_area || !state->coherence_area || !state->waveform_col2 || !state->spectrum_col2
         || !state->device_combo || !state->signal_type_combo || !state->start_stop_button || !state->measure_button || !state->status_label
         || !state->generate_button || !state->cancel_button || !dialog || !state->rescan_button || !state->tl_area || !state->alpha_area
-        || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label || !state->L_spin
+        || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label
         || !state->setup_button || !state->setup_dialog || !state->setup_name_entry || !state->setup_thickness_spin || !state->setup_diameter_spin
         || !state->setup_du_spin || !state->setup_dd_spin || !state->setup_temp_spin || !state->setup_speed_label || !state->setup_fmax_label
         || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button) {
@@ -1647,8 +1624,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     state->reference_loaded = transmission_has_reference();
     state->setup_capturing_ref = 0;
 
-    //Sync L spin button and transmission thickness from experiment config
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->L_spin), state->experiment->thickness_m * 1000.0);
+    //Sync transmission thickness from experiment config
     transmission_set_thickness_m(state->experiment->thickness_m);
 
     update_transmission_results(state);
