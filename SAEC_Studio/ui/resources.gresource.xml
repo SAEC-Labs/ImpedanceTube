@@ -2,6 +2,6 @@
 <gresources>
     <gresource prefix="/com/saecstudio/ui">
         <file compressed="true">main_window.ui</file>
+        <file compressed="true">setup_dialog.ui</file>
     </gresource>
 </gresources>
-
