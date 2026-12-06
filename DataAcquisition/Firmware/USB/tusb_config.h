@@ -104,10 +104,10 @@ extern "C"
 
 #define CFG_TUD_AUDIO_FUNC_1_N_BITS_PER_SAMPLE_TX 16
 
-#define CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_TX 2
+#define CFG_TUD_AUDIO_FUNC_1_N_CHANNELS_TX 1
 
     /*
-     * STM32F401 USB is Full Speed only.
+     * STM32F4 USB OTG FS is Full Speed only.
      *
      * TUD_AUDIO_EP_SIZE() first argument:
      *

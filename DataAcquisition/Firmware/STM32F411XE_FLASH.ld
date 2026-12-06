@@ -2,12 +2,12 @@
 ******************************************************************************
 **
 
-**  File        : LinkerScript.ld
+**  File        : STM32F411XE_FLASH.ld
 **
 **  Author		: STM32CubeMX
 **
-**  Abstract    : Linker script for STM32F401RCTx series
-**                256Kbytes FLASH and 64Kbytes RAM
+**  Abstract    : Linker script for STM32F411CExx series
+**                512Kbytes FLASH and 128Kbytes RAM
 **
 **                Set heap size, stack size and stack location according
 **                to application requirements.
@@ -55,8 +55,8 @@ ENTRY(Reset_Handler)
 /* Specify the memory areas */
 MEMORY
 {
-RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 64K
-FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 256K
+RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 128K
+FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 512K
 }
 
 /* Highest address of the user mode stack */

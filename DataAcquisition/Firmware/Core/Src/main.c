@@ -37,7 +37,10 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
-#define AUDIO_BUFFER_SIZE 192
+#define AUDIO_SAMPLES_PER_USB_INTERVAL \
+  (CFG_TUD_AUDIO_FUNC_1_SAMPLE_RATE / 1000U)
+#define AUDIO_DMA_BUFFER_SIZE (2U * AUDIO_SAMPLES_PER_USB_INTERVAL)
+#define PCM_QUEUE_BLOCK_COUNT 8U
 
 /* USER CODE END PD */
 
@@ -59,10 +62,13 @@ PCD_HandleTypeDef hpcd_USB_OTG_FS;
 
 /* USER CODE BEGIN PV */
 
-uint16_t adc_buffer[AUDIO_BUFFER_SIZE];
-int16_t pcm_buffer[AUDIO_BUFFER_SIZE];
+static uint16_t adc_buffer[AUDIO_DMA_BUFFER_SIZE];
+static int16_t pcm_queue[PCM_QUEUE_BLOCK_COUNT][AUDIO_SAMPLES_PER_USB_INTERVAL];
 
-volatile uint8_t adc_conv_cplt = 0;
+static volatile uint8_t pcm_queue_head = 0;
+static volatile uint8_t pcm_queue_tail = 0;
+static volatile uint32_t pcm_queue_overruns = 0;
+static uint16_t pcm_queue_read_offset = 0;
 
 enum
 {
@@ -86,6 +92,8 @@ static void MX_USB_OTG_FS_PCD_Init(void);
 /* USER CODE BEGIN PFP */
 
 static void led_blinking_task(void);
+static void audio_stream_task(void);
+static void report_pcm_queue_overruns(void);
 
 /* USER CODE END PFP */
 
@@ -151,16 +159,88 @@ static void led_blinking_task(void)
   HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
 }
 
+static void adc_dma_block_complete(ADC_HandleTypeDef *hadc, uint16_t offset)
+{
+  if (hadc->Instance != ADC1)
+  {
+    return;
+  }
+
+  uint8_t const head = pcm_queue_head;
+  uint8_t const next = (uint8_t)((head + 1U) % PCM_QUEUE_BLOCK_COUNT);
+  if (next == pcm_queue_tail)
+  {
+    pcm_queue_overruns++;
+    return;
+  }
+
+  for (uint16_t i = 0; i < AUDIO_SAMPLES_PER_USB_INTERVAL; i++)
+  {
+    int32_t const centered_sample = (int32_t)adc_buffer[offset + i] - 2048;
+    pcm_queue[head][i] = (int16_t)(centered_sample * 16);
+  }
+
+  __DMB();
+  pcm_queue_head = next;
+}
+
+void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
+{
+  adc_dma_block_complete(hadc, 0U);
+}
+
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
-  if (hadc->Instance == ADC1)
+  adc_dma_block_complete(hadc, AUDIO_SAMPLES_PER_USB_INTERVAL);
+}
+
+static void audio_stream_task(void)
+{
+  if (!tud_mounted() || !is_audio_streaming_active())
   {
-    for (uint16_t i = 0; i < AUDIO_BUFFER_SIZE; i++)
+    pcm_queue_read_offset = 0;
+    __DMB();
+    pcm_queue_tail = pcm_queue_head;
+    return;
+  }
+
+  while (pcm_queue_tail != pcm_queue_head)
+  {
+    uint8_t const tail = pcm_queue_tail;
+    __DMB();
+
+    uint16_t const block_bytes = sizeof(pcm_queue[tail]);
+    uint16_t const remaining_bytes = block_bytes - pcm_queue_read_offset;
+    uint8_t const *block = (uint8_t const *)pcm_queue[tail];
+    uint16_t const written = tud_audio_write(
+        block + pcm_queue_read_offset,
+        remaining_bytes);
+
+    if (written == 0U)
     {
-      // Convert 12-bit unsigned ADC (0..4095, Vref/2=2048) to 16-bit signed PCM (-32768..+32752)
-      pcm_buffer[i] = (int16_t)(((int32_t)adc_buffer[i] - 2048) << 4);
+      return;
     }
-    adc_conv_cplt = 1;
+
+    pcm_queue_read_offset = (uint16_t)(pcm_queue_read_offset + written);
+    if (pcm_queue_read_offset == block_bytes)
+    {
+      pcm_queue_read_offset = 0;
+      __DMB();
+      pcm_queue_tail = (uint8_t)((tail + 1U) % PCM_QUEUE_BLOCK_COUNT);
+    }
+  }
+}
+
+static void report_pcm_queue_overruns(void)
+{
+  static uint32_t reported_overruns = 0;
+  uint32_t const current_overruns = pcm_queue_overruns;
+
+  if (current_overruns != reported_overruns)
+  {
+    static const char msg[] = "[Audio] PCM queue overflow\r\n";
+    HAL_UART_Transmit(&huart1, (const uint8_t *)msg, sizeof(msg) - 1U, 100);
+    reported_overruns = current_overruns;
   }
 }
 
@@ -218,7 +298,7 @@ int main(void)
   HAL_ADC_Start_DMA(
       &hadc1,
       (uint32_t *)adc_buffer,
-      AUDIO_BUFFER_SIZE);
+      AUDIO_DMA_BUFFER_SIZE);
 
   /* USER CODE END 2 */
 
@@ -238,20 +318,8 @@ int main(void)
      */
     led_blinking_task();
 
-    /*
-     * Send 16-bit signed PCM ADC samples to USB Audio endpoint (only when streaming is active!)
-     */
-    if (adc_conv_cplt)
-    {
-      if (tud_mounted() && is_audio_streaming_active())
-      {
-        tud_audio_write(
-            pcm_buffer,
-            sizeof(pcm_buffer));
-      }
-
-      adc_conv_cplt = 0;
-    }
+    audio_stream_task();
+    report_pcm_queue_overruns();
   }
 
   /* USER CODE END WHILE */
@@ -328,15 +396,15 @@ static void MX_ADC1_Init(void)
   hadc1.Instance = ADC1;
   hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
   hadc1.Init.Resolution = ADC_RESOLUTION_12B;
-  hadc1.Init.ScanConvMode = ENABLE;
+  hadc1.Init.ScanConvMode = DISABLE;
   hadc1.Init.ContinuousConvMode = DISABLE;
   hadc1.Init.DiscontinuousConvMode = DISABLE;
   hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
   hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIGCONV_T2_TRGO;
   hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
-  hadc1.Init.NbrOfConversion = 2;
+  hadc1.Init.NbrOfConversion = 1;
   hadc1.Init.DMAContinuousRequests = ENABLE;
-  hadc1.Init.EOCSelection = ADC_EOC_SEQ_CONV;
+  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
   if (HAL_ADC_Init(&hadc1) != HAL_OK)
   {
     Error_Handler();
@@ -352,13 +420,6 @@ static void MX_ADC1_Init(void)
     Error_Handler();
   }
 
-  sConfig.Channel = ADC_CHANNEL_1;
-  sConfig.Rank = 2;
-  sConfig.SamplingTime = ADC_SAMPLETIME_15CYCLES;
-  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
   /* USER CODE BEGIN ADC1_Init 2 */
 
   /* USER CODE END ADC1_Init 2 */
