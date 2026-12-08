@@ -67,6 +67,8 @@ add_executable(SAEC_Studio main.c
         src/dsp/transmission.h
         src/experiment.c
         src/experiment.h
+        src/export.c
+        src/export.h
 )
 
 # Link the libs

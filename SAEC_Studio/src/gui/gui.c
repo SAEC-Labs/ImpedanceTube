@@ -21,6 +21,7 @@
 #include "dsp/welch.h"
 #include "dsp/transmission.h"
 #include "experiment.h"
+#include "export.h"
 #include "plot_axes.h"
 
 //channel detection modes
@@ -83,6 +84,7 @@ typedef struct {
     GtkWidget *setup_complete_button;
     GtkWidget *setup_save_button;
     GtkWidget *setup_cancel_button;
+    GtkWidget *export_button;
 
     //buffers
     float *interleaved_buffer;
@@ -1058,6 +1060,9 @@ static void on_setup_complete_clicked(GtkButton *button, gpointer user_data) {
     state->target_duration_s = duration_s;
     state->setup_capturing_ref = 1; //capturing now
 
+    //disable export during reference capture
+    gtk_widget_set_sensitive(state->export_button, FALSE);
+
     gtk_widget_set_sensitive(state->setup_complete_button, FALSE);
     gtk_widget_set_sensitive(state->setup_save_button, FALSE);
     gtk_label_set_text(GTK_LABEL(state->setup_status_label), "Capturing reference…");
@@ -1123,6 +1128,54 @@ static gboolean on_setup_dialog_closed(GtkWindow *dialog, gpointer user_data) {
 
     gtk_widget_set_visible(GTK_WIDGET(dialog), FALSE);
     return GDK_EVENT_STOP;
+}
+
+static void on_export_csv_finished(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GUIState *state = user_data;
+    GtkFileDialog *dialog = GTK_FILE_DIALOG(source);
+    GError *error = NULL;
+
+    GFile *file = gtk_file_dialog_save_finish(dialog, result, &error);
+    if (!file) {
+        if (error) {
+            g_error_free(error);
+        }
+        return;
+    }
+
+    char *path = g_file_get_path(file);
+    if (path) {
+        const int rc = export_measurement_csv(path, state->experiment, state->measure_num_bins, SAMPLE_RATE);
+        if (rc == 0) {
+            char msg[512];
+            snprintf(msg, sizeof(msg), "Exported to '%s'", path);
+            gtk_label_set_text(GTK_LABEL(state->status_label), msg);
+        } else {
+            gtk_label_set_text(GTK_LABEL(state->status_label), "ERROR: CSV export failed: see terminal.");
+        }
+        g_free(path);
+    }
+    g_object_unref(file);
+}
+
+static void on_export_csv_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    GUIState *state = user_data;
+
+    if (!state->reference_loaded || !state->measurement_complete) {
+        gtk_label_set_text(GTK_LABEL(state->status_label), "Nothing to export: capture reference and measure first.");
+        return;
+    }
+
+    //Default filename = <specimen_name>.csv
+    char default_name[256];
+    snprintf(default_name, sizeof(default_name), "%s.csv", state->experiment->specimen_name[0] ? state->experiment->specimen_name : "measurement");
+
+    GtkFileDialog *dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, "Export Measurement CSV");
+    gtk_file_dialog_set_initial_name(dialog, default_name);
+    gtk_file_dialog_save(dialog, GTK_WINDOW(state->window), NULL, on_export_csv_finished, state);
+    g_object_unref(dialog);
 }
 
 
@@ -1274,6 +1327,11 @@ static gboolean update_plots(gpointer user_data)
                 snprintf(status, sizeof(status), "Measurement complete (%d segments, %.1f s)  |  Click 'Measure' to re-acquire",
                     measure_get_segments_done(), state->target_duration_s);
                 gtk_label_set_text(GTK_LABEL(state->status_label), status);
+
+                //enable export now that we have completed measurement
+                if (state->reference_loaded) {
+                    gtk_widget_set_sensitive(state->export_button, TRUE);
+                }
             }
 
         } else if (r < 0) {
@@ -1372,6 +1430,9 @@ static void on_measure_clicked(const GtkButton *button, gpointer user_data) {
     state->measurement_complete = 0;
     state->target_segments = (uint64_t)target_segments;
     state->target_duration_s = duration_s;
+
+    //disable export while mesurement is running
+    gtk_widget_set_sensitive(state->export_button, FALSE);
 
     //clear previous results on transfer tab
     gtk_widget_queue_draw(state->h12_area);
@@ -1560,6 +1621,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     state->setup_complete_button  = GTK_WIDGET(gtk_builder_get_object(builder, "setup_complete_button"));
     state->setup_save_button      = GTK_WIDGET(gtk_builder_get_object(builder, "setup_save_button"));
     state->setup_cancel_button    = GTK_WIDGET(gtk_builder_get_object(builder, "setup_cancel_button"));
+    state->export_button          = GTK_WIDGET(gtk_builder_get_object(builder, "export_button"));
 
     if (!state->window || !state->waveform_area_ch1 || !state->waveform_area_ch2 || !state->spectrum_area_ch1
         || !state->spectrum_area_ch2 || !state->h12_area || !state->coherence_area || !state->waveform_col2 || !state->spectrum_col2
@@ -1568,7 +1630,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
         || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label
         || !state->setup_button || !state->setup_dialog || !state->setup_name_entry || !state->setup_thickness_spin || !state->setup_diameter_spin
         || !state->setup_du_spin || !state->setup_dd_spin || !state->setup_temp_spin || !state->setup_speed_label || !state->setup_fmax_label
-        || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button) {
+        || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button || !state->export_button) {
 
         fprintf(stderr, "app_activate: Failed to get all widgets.\n");
         g_object_unref(builder);
@@ -1596,7 +1658,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     //Setup drawing + button callbacks
     setup_callbacks(state);
 
-    // Phase 5A: connect setup dialog signals
+    //Now connect setup dialog signals
     g_signal_connect(state->setup_button,            "clicked", G_CALLBACK(on_setup_clicked), state);
     g_signal_connect(state->setup_temp_spin,         "value-changed", G_CALLBACK(on_setup_temp_changed), state);
     g_signal_connect(state->setup_diameter_spin,     "value-changed", G_CALLBACK(on_setup_geom_changed), state);
@@ -1604,6 +1666,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     g_signal_connect(state->setup_save_button,       "clicked", G_CALLBACK(on_setup_save_clicked), state);
     g_signal_connect(state->setup_cancel_button,     "clicked", G_CALLBACK(on_setup_cancel_clicked), state);
     g_signal_connect(state->setup_dialog,            "close-request", G_CALLBACK(on_setup_dialog_closed), state);
+    g_signal_connect(state->export_button,           "clicked", G_CALLBACK(on_export_csv_clicked), state);
 
     //Load saved experiment config if present
     if (experiment_load_json(state->experiment, "experiment_setup.json") == 0) {
@@ -1652,6 +1715,8 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
      * Some window managers ignore the XML property if other hints are set.
      */
     gtk_window_set_resizable(GTK_WINDOW(state->window), TRUE);
+
+    gtk_widget_set_sensitive(state->export_button, FALSE);
 
     gtk_window_present(GTK_WINDOW(state->window));
 

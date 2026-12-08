@@ -50,6 +50,14 @@
                                 <property name="tooltip-text">Experiment setup &amp; reference capture</property>
                             </object>
                         </child>
+                        <child>
+                            <object class="GtkButton" id="export_button">
+                                <property name="label">📥 Export CSV</property>
+                                <property name="hexpand">False</property>
+                                <property name="sensitive">False</property>
+                                <property name="tooltip-text">Export current measurement to CSV</property>
+                            </object>
+                        </child>
 
                         <!-- Device group: label + dropdown tightly bound -->
                         <child>
