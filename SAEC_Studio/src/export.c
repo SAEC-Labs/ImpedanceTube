@@ -23,7 +23,18 @@ static void export_timestamp(char *buf, size_t buflen) {
     }
 }
 
-int export_measurement_csv(const char *path, const ExperimentConfig *cfg, int num_bins, int sample_rate) {
+static const char* signal_type_name(int type) {
+    static const char *names[] = {
+        "Sine Wave", "Linear Sweep", "Logarithmic Sweep",
+        "White Noise", "Pink Noise", "Brownian Noise"
+    };
+    if (type >= 0 && type <= 5) {
+        return names[type];
+    }
+    return "Unknown";
+}
+
+int export_measurement_csv(const char *path, const ExperimentConfig *cfg, const SignalParams *sig, double measurement_duration_s, int num_bins, int sample_rate) {
     if (!path || !cfg) {
         return -1;
     }
@@ -64,6 +75,27 @@ int export_measurement_csv(const char *path, const ExperimentConfig *cfg, int nu
     fprintf(f, "# Reference Valid Bins:      %d / %d\n", cfg->valid_bins, num_bins);
     fprintf(f, "# Reference Mean Coherence:  %.4f\n", cfg->mean_coherence);
     fprintf(f, "#\n");
+
+    fprintf(f, "# Excitation Signal:\n");
+    if (sig) {
+        fprintf(f, "#   Type:              %s\n", signal_type_name(sig->type));
+
+        if (sig->type == SIGNAL_SINE) {
+            fprintf(f, "#   Frequency:         %.2f Hz\n", sig->frequency);
+        } else if (sig->type == SIGNAL_LINEAR_SWEEP || sig->type == SIGNAL_LOG_SWEEP) {
+            fprintf(f, "#   Start Frequency:   %.2f Hz\n", sig->frequency);
+            fprintf(f, "#   End Frequency:     %.2f Hz\n", sig->frequency_end);
+            fprintf(f, "#   Sweep Duration:    %.2f s\n",  sig->sweep_duration);
+        }
+        ////// Noise types: no frequency info //////
+
+        fprintf(f, "#   Amplitude:         %.3f\n", sig->amplitude);
+    } else {
+        fprintf(f, "#   (signal parameters unavailable)\n");
+    }
+    fprintf(f, "# Measurement Duration: %.2f s\n", measurement_duration_s);
+    fprintf(f, "#\n");
+
     fprintf(f, "# Notes:\n");
     fprintf(f, "#   - Rows with Valid=0 have invalid coherence or reference.\n");
     fprintf(f, "#     Filter on Valid=1 for thesis results.\n");

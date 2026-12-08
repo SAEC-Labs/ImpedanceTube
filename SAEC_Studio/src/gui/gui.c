@@ -105,6 +105,7 @@ typedef struct {
     int measurement_complete;
     uint64_t target_segments;
     float target_duration_s;
+    SignalParams measured_signal; //snapshot of signal at measurement start
 
     //Stream state
     int is_streaming;
@@ -1060,6 +1061,9 @@ static void on_setup_complete_clicked(GtkButton *button, gpointer user_data) {
     state->target_duration_s = duration_s;
     state->setup_capturing_ref = 1; //capturing now
 
+    //snapshot
+    state->measured_signal = state->signal_params;
+
     //disable export during reference capture
     gtk_widget_set_sensitive(state->export_button, FALSE);
 
@@ -1145,7 +1149,7 @@ static void on_export_csv_finished(GObject *source, GAsyncResult *result, gpoint
 
     char *path = g_file_get_path(file);
     if (path) {
-        const int rc = export_measurement_csv(path, state->experiment, state->measure_num_bins, SAMPLE_RATE);
+        const int rc = export_measurement_csv(path, state->experiment, &state->measured_signal, (double)state->target_duration_s, state->measure_num_bins, SAMPLE_RATE);
         if (rc == 0) {
             char msg[512];
             snprintf(msg, sizeof(msg), "Exported to '%s'", path);
@@ -1430,6 +1434,9 @@ static void on_measure_clicked(const GtkButton *button, gpointer user_data) {
     state->measurement_complete = 0;
     state->target_segments = (uint64_t)target_segments;
     state->target_duration_s = duration_s;
+
+    //snapshot signal
+    state->measured_signal = state->signal_params;
 
     //disable export while mesurement is running
     gtk_widget_set_sensitive(state->export_button, FALSE);
