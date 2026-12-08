@@ -20,6 +20,8 @@
 #include "dsp/analyzer.h"
 #include "dsp/welch.h"
 #include "dsp/transmission.h"
+#include "experiment.h"
+#include "export.h"
 #include "plot_axes.h"
 
 //channel detection modes
@@ -60,9 +62,29 @@ typedef struct {
     GtkWidget *group_delay_area;
     GtkWidget *transmission_results_label;
     GtkWidget *diagnostics_results_label;
-    GtkWidget *L_spin;
     GtkBuilder *builder;
     RingBuffer *rb;
+
+    //experiment config
+    ExperimentConfig *experiment;
+
+    //setup dialog widgets
+    GtkWidget *setup_button;
+    GtkWidget *setup_dialog;
+    GtkWidget *setup_name_entry;
+    GtkWidget *setup_thickness_spin;
+    GtkWidget *setup_diameter_spin;
+    GtkWidget *setup_du_spin;
+    GtkWidget *setup_dd_spin;
+    GtkWidget *setup_temp_spin;
+    GtkWidget *setup_speed_label;
+    GtkWidget *setup_fmax_label;
+    GtkWidget *setup_progress;
+    GtkWidget *setup_status_label;
+    GtkWidget *setup_complete_button;
+    GtkWidget *setup_save_button;
+    GtkWidget *setup_cancel_button;
+    GtkWidget *export_button;
 
     //buffers
     float *interleaved_buffer;
@@ -83,11 +105,13 @@ typedef struct {
     int measurement_complete;
     uint64_t target_segments;
     float target_duration_s;
+    SignalParams measured_signal; //snapshot of signal at measurement start
 
     //Stream state
     int is_streaming;
     int channel_mode; //detected input mode
     int reference_loaded; //cached transmission_has_reference
+    int setup_capturing_ref; //active measurement is a ref capture
 
     //signal params
     SignalParams signal_params;
@@ -932,22 +956,230 @@ static void update_transmission_results(GUIState *state) {
     gtk_label_set_text(GTK_LABEL(state->diagnostics_results_label), buf_d);
 }
 
-static void on_L_spin_changed(GtkSpinButton *spin, gpointer user_data) {
+
+static void setup_update_derived_labels(GUIState *state) {
+    const double T = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_temp_spin));
+    const double Dia = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_diameter_spin)) / 1000.0;
+
+    const double c0 = 331.3 + 0.606 * T;
+    const double fmax = (Dia > 0.0) ? (0.586 * c0 / Dia) : 0.0;
+
+    char buf[128];
+    snprintf(buf, sizeof(buf), "Speed of sound: %.2f m/s", c0);
+    gtk_label_set_text(GTK_LABEL(state->setup_speed_label), buf);
+
+    snprintf(buf, sizeof(buf),"Plane wave limit: %.1f Hz", fmax);
+    gtk_label_set_text(GTK_LABEL(state->setup_fmax_label), buf);
+}
+
+static void on_setup_temp_changed(GtkSpinButton *spin, gpointer user_data) {
+    (void)spin;
+    setup_update_derived_labels((GUIState*)user_data);
+}
+
+static void on_setup_geom_changed(GtkSpinButton *spin, gpointer user_data) {
+    (void)spin;
+    setup_update_derived_labels((GUIState*)user_data);
+}
+
+static void on_setup_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
     GUIState *state = user_data;
-    const double L_mm = gtk_spin_button_get_value(spin);
-    const double L_m  = L_mm / 1000.0;
 
-    transmission_set_thickness_m(L_m);
+    if (state->measurement_active) {
+        gtk_label_set_text(GTK_LABEL(state->status_label), "Cannot open during an active measurement.");
+        return;
+    }
 
-    if (state->reference_loaded && state->measurement_complete) {
-        transmission_compute(measure_get_G11(), measure_get_G22(), measure_get_G12_real(), measure_get_G12_imag(), SAMPLE_RATE);
+    //populate widgets from current experiment config
+    gtk_editable_set_text(GTK_EDITABLE(state->setup_name_entry), state->experiment->specimen_name);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->setup_thickness_spin), state->experiment->thickness_m * 1000.0);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->setup_diameter_spin), state->experiment->tube_diameter_m * 1000.0);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->setup_du_spin),state->experiment->du_m * 1000.0);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->setup_dd_spin), state->experiment->dd_m * 1000.0);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->setup_temp_spin), state->experiment->temperature_c);
+
+    setup_update_derived_labels(state);
+
+    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(state->setup_progress), 0.0);
+    gtk_progress_bar_set_text(GTK_PROGRESS_BAR(state->setup_progress), "Idle");
+    gtk_label_set_text(GTK_LABEL(state->setup_status_label), state->experiment->has_reference ? "Reference already loaded. Click Save to update, or Complete Setup to recapture." : "No reference captured yet.");
+
+    gtk_widget_set_sensitive(state->setup_complete_button, TRUE);
+    gtk_widget_set_sensitive(state->setup_save_button, state->experiment->has_reference);
+
+    gtk_window_set_transient_for(GTK_WINDOW(state->setup_dialog), GTK_WINDOW(state->window));
+    gtk_window_present(GTK_WINDOW(state->setup_dialog));
+}
+
+static void on_setup_complete_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    GUIState *state = user_data;
+
+    if (!state->is_streaming) {
+        gtk_label_set_text(GTK_LABEL(state->setup_status_label), "ERROR: Stream not running. Click Start first.");
+        return;
+    }
+
+    //Read metadata into experiment config
+    strncpy(state->experiment->specimen_name, gtk_editable_get_text(GTK_EDITABLE(state->setup_name_entry)), sizeof(state->experiment->specimen_name) - 1);
+    state->experiment->specimen_name[sizeof(state->experiment->specimen_name) - 1] = '\0';
+    state->experiment->thickness_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_thickness_spin)) / 1000.0;
+    state->experiment->tube_diameter_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_diameter_spin)) / 1000.0;
+    state->experiment->du_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_du_spin)) / 1000.0;
+    state->experiment->dd_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_dd_spin)) / 1000.0;
+    state->experiment->temperature_c = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_temp_spin));
+
+    experiment_update_derived(state->experiment);
+
+    //Force a 10 second log sweep 100-2000 Hz
+    state->signal_params.type = SIGNAL_LOG_SWEEP;
+    state->signal_params.frequency = 100.0f;
+    state->signal_params.frequency_end = 2000.0f;
+    state->signal_params.sweep_duration = 10.0f;
+    state->signal_params.amplitude = 0.5f;
+    state->signal_params.is_active = 1;
+    audio_update_signal_params(&state->signal_params);
+
+    //Configure measurement
+    const float duration_s = 10.0f;
+    const uint64_t target_samples = (uint64_t)(duration_s * (float)SAMPLE_RATE);
+    int target_segments =  1 + (int)((target_samples - MEASURE_FFT_SIZE) / MEASURE_SHIFT);
+
+    if (target_segments < 4) {
+        target_segments = 4;
+    }
+    if (target_segments > MEASURE_SEGMENTS_HARD_CAP) {
+        target_segments = MEASURE_SEGMENTS_HARD_CAP;
+    }
+    measure_reset();
+    measure_set_target_segments(target_segments);
+
+    state->measurement_active = 1;
+    state->measurement_complete = 0;
+    state->target_segments = (uint64_t)target_segments;
+    state->target_duration_s = duration_s;
+    state->setup_capturing_ref = 1; //capturing now
+
+    //snapshot
+    state->measured_signal = state->signal_params;
+
+    //disable export during reference capture
+    gtk_widget_set_sensitive(state->export_button, FALSE);
+
+    gtk_widget_set_sensitive(state->setup_complete_button, FALSE);
+    gtk_widget_set_sensitive(state->setup_save_button, FALSE);
+    gtk_label_set_text(GTK_LABEL(state->setup_status_label), "Capturing reference…");
+    gtk_progress_bar_set_text(GTK_PROGRESS_BAR(state->setup_progress), "0%");
+}
+
+static void on_setup_save_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    GUIState *state = user_data;
+
+    //Read all fields incase user edited without recapturing
+    strncpy(state->experiment->specimen_name, gtk_editable_get_text(GTK_EDITABLE(state->setup_name_entry)), sizeof(state->experiment->specimen_name) - 1);
+    state->experiment->specimen_name[sizeof(state->experiment->specimen_name) - 1] = '\0';
+    state->experiment->thickness_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_thickness_spin)) / 1000.0;
+    state->experiment->tube_diameter_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_diameter_spin)) / 1000.0;
+    state->experiment->du_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_du_spin)) / 1000.0;
+    state->experiment->dd_m = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_dd_spin)) / 1000.0;
+    state->experiment->temperature_c = gtk_spin_button_get_value(GTK_SPIN_BUTTON(state->setup_temp_spin));
+
+    experiment_update_derived(state->experiment);
+
+    if (experiment_save_json(state->experiment, "experiment_setup.json") == 0) {
+        //Sync GUI state
+        state->reference_loaded = state->experiment->has_reference;
+
+
+        transmission_set_thickness_m(state->experiment->thickness_m);
+
         update_transmission_results(state);
-
         gtk_widget_queue_draw(state->tl_area);
         gtk_widget_queue_draw(state->alpha_area);
         gtk_widget_queue_draw(state->phase_area);
         gtk_widget_queue_draw(state->group_delay_area);
+
+        gtk_label_set_text(GTK_LABEL(state->status_label), "Setup saved to 'experiment_setup.json'.");
+    } else {
+        gtk_label_set_text(GTK_LABEL(state->status_label), "ERROR: Failed to save experiment_setup.json.");
     }
+    gtk_widget_set_visible(state->setup_dialog, FALSE);
+}
+
+static void on_setup_cancel_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    GUIState *state = user_data;
+
+    if (state->setup_capturing_ref) {
+        state->measurement_active = 0;
+        state->setup_capturing_ref = 0;
+        measure_reset();
+    }
+
+    gtk_widget_set_visible(state->setup_dialog, FALSE);
+}
+
+static gboolean on_setup_dialog_closed(GtkWindow *dialog, gpointer user_data) {
+    GUIState *state = user_data;
+
+    if (state->setup_capturing_ref) {
+        state->measurement_active = 0;
+        state->setup_capturing_ref = 0;
+        measure_reset();
+    }
+
+    gtk_widget_set_visible(GTK_WIDGET(dialog), FALSE);
+    return GDK_EVENT_STOP;
+}
+
+static void on_export_csv_finished(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GUIState *state = user_data;
+    GtkFileDialog *dialog = GTK_FILE_DIALOG(source);
+    GError *error = NULL;
+
+    GFile *file = gtk_file_dialog_save_finish(dialog, result, &error);
+    if (!file) {
+        if (error) {
+            g_error_free(error);
+        }
+        return;
+    }
+
+    char *path = g_file_get_path(file);
+    if (path) {
+        const int rc = export_measurement_csv(path, state->experiment, &state->measured_signal, (double)state->target_duration_s, state->measure_num_bins, SAMPLE_RATE);
+        if (rc == 0) {
+            char msg[512];
+            snprintf(msg, sizeof(msg), "Exported to '%s'", path);
+            gtk_label_set_text(GTK_LABEL(state->status_label), msg);
+        } else {
+            gtk_label_set_text(GTK_LABEL(state->status_label), "ERROR: CSV export failed: see terminal.");
+        }
+        g_free(path);
+    }
+    g_object_unref(file);
+}
+
+static void on_export_csv_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    GUIState *state = user_data;
+
+    if (!state->reference_loaded || !state->measurement_complete) {
+        gtk_label_set_text(GTK_LABEL(state->status_label), "Nothing to export: capture reference and measure first.");
+        return;
+    }
+
+    //Default filename = <specimen_name>.csv
+    char default_name[256];
+    snprintf(default_name, sizeof(default_name), "%s.csv", state->experiment->specimen_name[0] ? state->experiment->specimen_name : "measurement");
+
+    GtkFileDialog *dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, "Export Measurement CSV");
+    gtk_file_dialog_set_initial_name(dialog, default_name);
+    gtk_file_dialog_save(dialog, GTK_WINDOW(state->window), NULL, on_export_csv_finished, state);
+    g_object_unref(dialog);
 }
 
 
@@ -1025,37 +1257,86 @@ static gboolean update_plots(gpointer user_data)
     //Measurement, feed all captured frames
     if (state->measurement_active) {
         const int r = measure_feed_block(state->deinterleaved_ch1, state->deinterleaved_ch2, frames_read);
-        if (r == 1) {
-            analysis_compute(measure_get_G11(),
-                             measure_get_G22(),
-                             measure_get_G12_real(),
-                             measure_get_G12_imag());
+         if (r == 1) {
             state->measurement_active = 0;
-            state->measurement_complete = 1; //Measurement complete ? proceed :
+            state->measurement_complete = 1;
 
-            //Run transmission compute if reference is loaded
-            if (state->reference_loaded) {
-                transmission_compute(measure_get_G11(),
-                                     measure_get_G22(),
-                                     measure_get_G12_real(),
-                                     measure_get_G12_imag(),
-                                     SAMPLE_RATE);
-                update_transmission_results(state);
+            //reference capture completion path
+            if (state->setup_capturing_ref) {
+                const int nb = state->measure_num_bins;
+                const float *g11 = measure_get_G11();
+                const float *g22 = measure_get_G22();
+                const float *g12r = measure_get_G12_real();
+                const float *g12i = measure_get_G12_imag();
 
-                gtk_widget_queue_draw(state->tl_area);
-                gtk_widget_queue_draw(state->alpha_area);
-                gtk_widget_queue_draw(state->phase_area);
-                gtk_widget_queue_draw(state->group_delay_area);
+                //Populate experiment config H12 arrays
+                for (int i = 0; i < nb; i++) {
+                    if (g11[i] > 1e-20f) {
+                        state->experiment->ref_real[i] = g12r[i] / g11[i];
+                        state->experiment->ref_imag[i] = g12i[i] / g11[i];
+                    } else {
+                        state->experiment->ref_real[i] = 0.0f;
+                        state->experiment->ref_imag[i] = 0.0f;
+                    }
+                }
+                state->experiment->num_bins = nb;
+
+                //transmission with the reference
+                const int rc = transmission_capture_reference(g11, g22, g12r, g12i, state->experiment->thickness_m, SAMPLE_RATE);
+                if (rc == 0) {
+                    state->experiment->has_reference = transmission_has_reference();
+                    state->experiment->valid_bins = transmission_get_diagnostics()->num_valid_bins;
+                    state->experiment->mean_coherence = transmission_get_diagnostics()->mean_coherence;
+                    state->reference_loaded = 1;
+
+                    gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(state->setup_progress), 1.0);
+                    gtk_progress_bar_set_text(GTK_PROGRESS_BAR(state->setup_progress), "100%");
+                    gtk_label_set_text(GTK_LABEL(state->setup_status_label), "Reference captured. Click Save to persist.");
+                    gtk_widget_set_sensitive(state->setup_save_button, TRUE);
+                    gtk_label_set_text(GTK_LABEL(state->status_label), "Reference captured. Save to persist.");
+                } else {
+                    gtk_label_set_text(GTK_LABEL(state->setup_status_label), "Capture FAILED. Check coherence and mic sealing.");
+                    gtk_label_set_text(GTK_LABEL(state->status_label), "Reference capture failed.");
+                }
+
+                gtk_widget_set_sensitive(state->setup_complete_button, TRUE);
+                state->setup_capturing_ref = 0;
+                state->measurement_complete = 0; //dont trigger transmission_compute on stale data !!
+
+            } else {
+                //Normal sample measurement pathh
+                analysis_compute(measure_get_G11(),
+                                 measure_get_G22(),
+                                 measure_get_G12_real(),
+                                 measure_get_G12_imag());
+
+                if (state->reference_loaded) {
+                    transmission_compute(measure_get_G11(),
+                                         measure_get_G22(),
+                                         measure_get_G12_real(),
+                                         measure_get_G12_imag(),
+                                         SAMPLE_RATE);
+                    update_transmission_results(state);
+
+                    gtk_widget_queue_draw(state->tl_area);
+                    gtk_widget_queue_draw(state->alpha_area);
+                    gtk_widget_queue_draw(state->phase_area);
+                    gtk_widget_queue_draw(state->group_delay_area);
+                }
+
+                gtk_widget_queue_draw(state->h12_area);
+                gtk_widget_queue_draw(state->coherence_area);
+
+                char status[512];
+                snprintf(status, sizeof(status), "Measurement complete (%d segments, %.1f s)  |  Click 'Measure' to re-acquire",
+                    measure_get_segments_done(), state->target_duration_s);
+                gtk_label_set_text(GTK_LABEL(state->status_label), status);
+
+                //enable export now that we have completed measurement
+                if (state->reference_loaded) {
+                    gtk_widget_set_sensitive(state->export_button, TRUE);
+                }
             }
-
-            gtk_widget_queue_draw(state->h12_area);
-            gtk_widget_queue_draw(state->coherence_area);
-
-            char status[512];
-            snprintf(status, sizeof(status),
-                     "Measurement complete (%d segments, %.1f s)  |  Click 'Measure' to re-acquire",
-                     measure_get_segments_done(), state->target_duration_s);
-            gtk_label_set_text(GTK_LABEL(state->status_label), status);
 
         } else if (r < 0) {
             state->measurement_active = 0;
@@ -1065,9 +1346,17 @@ static gboolean update_plots(gpointer user_data)
             //Time-based progress
             const uint64_t fed = measure_get_samples_fed();
             const float elapsed_s = (float)fed / (float)SAMPLE_RATE;
-            float pct = 100.0f * elapsed_s / state->target_duration_s; //
+            float pct = 100.0f * elapsed_s / state->target_duration_s; // %
 
-            if (pct > 100.0f) pct = 100.0f;
+            if (pct > 100.0f) pct = 100.0f; //percentage clamp
+
+            //Update setup dialog progress bar
+            if (state->setup_capturing_ref) {
+                gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(state->setup_progress), pct / 100.0f);
+                char ptext[64];
+                snprintf(ptext, sizeof(ptext), "%.1f / %.1f s", elapsed_s, state->target_duration_s);
+                gtk_progress_bar_set_text(GTK_PROGRESS_BAR(state->setup_progress), ptext);
+            }
 
             char status[512];
             snprintf(status, sizeof(status),
@@ -1145,6 +1434,12 @@ static void on_measure_clicked(const GtkButton *button, gpointer user_data) {
     state->measurement_complete = 0;
     state->target_segments = (uint64_t)target_segments;
     state->target_duration_s = duration_s;
+
+    //snapshot signal
+    state->measured_signal = state->signal_params;
+
+    //disable export while mesurement is running
+    gtk_widget_set_sensitive(state->export_button, FALSE);
 
     //clear previous results on transfer tab
     gtk_widget_queue_draw(state->h12_area);
@@ -1267,6 +1562,18 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
         return;
     }
 
+    //Load setup_dialog.ui into same builder so widgets are retrievable
+    {
+        GError *error = NULL;
+        if (!gtk_builder_add_from_resource(builder, "/com/saecstudio/ui/setup_dialog.ui", &error)) {
+            g_printerr("ERROR: Failed to load setup_dialog.ui: %s\n", error ? error->message : "unknown error");
+            if (error) {
+                g_error_free(error);
+            }
+            return;
+        }
+    }
+
     //Main window widgets
     state->window = GTK_WIDGET(gtk_builder_get_object(builder, "main_window"));
     state->waveform_area_ch1 = GTK_WIDGET(gtk_builder_get_object(builder, "waveform_area_ch1"));
@@ -1275,42 +1582,62 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     state->spectrum_area_ch2 = GTK_WIDGET(gtk_builder_get_object(builder, "spectrum_area_ch2"));
 
     //Column containers, for hide/show
-    state->waveform_col2 = GTK_WIDGET(gtk_builder_get_object(builder, "waveform_col2"));
-    state->spectrum_col2 = GTK_WIDGET(gtk_builder_get_object(builder, "spectrum_col2"));
+    state->waveform_col2    = GTK_WIDGET(gtk_builder_get_object(builder, "waveform_col2"));
+    state->spectrum_col2    = GTK_WIDGET(gtk_builder_get_object(builder, "spectrum_col2"));
 
     //Transfer tab widgets
-    state->h12_area = GTK_WIDGET(gtk_builder_get_object(builder, "h12_area"));
-    state->coherence_area = GTK_WIDGET(gtk_builder_get_object(builder, "coherence_area"));
+    state->h12_area         = GTK_WIDGET(gtk_builder_get_object(builder, "h12_area"));
+    state->coherence_area   = GTK_WIDGET(gtk_builder_get_object(builder, "coherence_area"));
 
     //control bar widgets
-    state->device_combo = GTK_WIDGET(gtk_builder_get_object(builder, "device_combo"));
+    state->device_combo      = GTK_WIDGET(gtk_builder_get_object(builder, "device_combo"));
     state->signal_type_combo = GTK_WIDGET(gtk_builder_get_object(builder, "signal_type_combo"));
     state->start_stop_button = GTK_WIDGET(gtk_builder_get_object(builder, "start_stop_button"));
-    state->measure_button = GTK_WIDGET(gtk_builder_get_object(builder, "measure_button"));
-    state->status_label = GTK_WIDGET(gtk_builder_get_object(builder, "status_label"));
+    state->measure_button    = GTK_WIDGET(gtk_builder_get_object(builder, "measure_button"));
+    state->status_label      = GTK_WIDGET(gtk_builder_get_object(builder, "status_label"));
 
     //Dialog buttons
-    state->generate_button = GTK_WIDGET(gtk_builder_get_object(builder, "dialog_generate_button"));
-    state->cancel_button = GTK_WIDGET(gtk_builder_get_object(builder, "dialog_cancel_button"));
-    GtkWidget *dialog = GTK_WIDGET(gtk_builder_get_object(builder, "signal_params_dialog"));
+    state->generate_button   = GTK_WIDGET(gtk_builder_get_object(builder, "dialog_generate_button"));
+    state->cancel_button     = GTK_WIDGET(gtk_builder_get_object(builder, "dialog_cancel_button"));
+    GtkWidget *dialog        = GTK_WIDGET(gtk_builder_get_object(builder, "signal_params_dialog"));
 
     //Rescan button
-    state->rescan_button = GTK_WIDGET(gtk_builder_get_object(builder, "rescan_button"));
+    state->rescan_button     = GTK_WIDGET(gtk_builder_get_object(builder, "rescan_button"));
 
     //transmission and diagnostics widgets
-    state->tl_area = GTK_WIDGET(gtk_builder_get_object(builder, "tl_area"));
-    state->alpha_area = GTK_WIDGET(gtk_builder_get_object(builder, "alpha_area"));
-    state->phase_area = GTK_WIDGET(gtk_builder_get_object(builder, "phase_area"));
-    state->group_delay_area = GTK_WIDGET(gtk_builder_get_object(builder, "group_delay_area"));
+    state->tl_area                    = GTK_WIDGET(gtk_builder_get_object(builder, "tl_area"));
+    state->alpha_area                 = GTK_WIDGET(gtk_builder_get_object(builder, "alpha_area"));
+    state->phase_area                 = GTK_WIDGET(gtk_builder_get_object(builder, "phase_area"));
+    state->group_delay_area           = GTK_WIDGET(gtk_builder_get_object(builder, "group_delay_area"));
     state->transmission_results_label = GTK_WIDGET(gtk_builder_get_object(builder, "transmission_results_label"));
-    state->diagnostics_results_label = GTK_WIDGET(gtk_builder_get_object(builder, "diagnostics_results_label"));
-    state->L_spin = GTK_WIDGET(gtk_builder_get_object(builder, "L_spin"));
+    state->diagnostics_results_label  = GTK_WIDGET(gtk_builder_get_object(builder, "diagnostics_results_label"));
 
-    if (!state->window || !state->waveform_area_ch1 || !state->waveform_area_ch2 || !state->spectrum_area_ch1 ||
-        !state->spectrum_area_ch2 || !state->h12_area || !state->coherence_area || !state->waveform_col2 || !state->spectrum_col2 ||
-        !state->device_combo || !state->signal_type_combo || !state->start_stop_button || !state->measure_button || !state->status_label ||
-        !state->generate_button || !state->cancel_button || !dialog || !state->rescan_button || !state->tl_area || !state->alpha_area
-        || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label || !state->L_spin) {
+    //Setip dialog widgets
+    state->setup_button           = GTK_WIDGET(gtk_builder_get_object(builder, "setup_button"));
+    state->setup_dialog           = GTK_WIDGET(gtk_builder_get_object(builder, "setup_dialog"));
+    state->setup_name_entry       = GTK_WIDGET(gtk_builder_get_object(builder, "setup_name_entry"));
+    state->setup_thickness_spin   = GTK_WIDGET(gtk_builder_get_object(builder, "setup_thickness_spin"));
+    state->setup_diameter_spin    = GTK_WIDGET(gtk_builder_get_object(builder, "setup_diameter_spin"));
+    state->setup_du_spin          = GTK_WIDGET(gtk_builder_get_object(builder, "setup_du_spin"));
+    state->setup_dd_spin          = GTK_WIDGET(gtk_builder_get_object(builder, "setup_dd_spin"));
+    state->setup_temp_spin        = GTK_WIDGET(gtk_builder_get_object(builder, "setup_temp_spin"));
+    state->setup_speed_label      = GTK_WIDGET(gtk_builder_get_object(builder, "setup_speed_label"));
+    state->setup_fmax_label       = GTK_WIDGET(gtk_builder_get_object(builder, "setup_fmax_label"));
+    state->setup_progress         = GTK_WIDGET(gtk_builder_get_object(builder, "setup_progress"));
+    state->setup_status_label     = GTK_WIDGET(gtk_builder_get_object(builder, "setup_status_label"));
+    state->setup_complete_button  = GTK_WIDGET(gtk_builder_get_object(builder, "setup_complete_button"));
+    state->setup_save_button      = GTK_WIDGET(gtk_builder_get_object(builder, "setup_save_button"));
+    state->setup_cancel_button    = GTK_WIDGET(gtk_builder_get_object(builder, "setup_cancel_button"));
+    state->export_button          = GTK_WIDGET(gtk_builder_get_object(builder, "export_button"));
+
+    if (!state->window || !state->waveform_area_ch1 || !state->waveform_area_ch2 || !state->spectrum_area_ch1
+        || !state->spectrum_area_ch2 || !state->h12_area || !state->coherence_area || !state->waveform_col2 || !state->spectrum_col2
+        || !state->device_combo || !state->signal_type_combo || !state->start_stop_button || !state->measure_button || !state->status_label
+        || !state->generate_button || !state->cancel_button || !dialog || !state->rescan_button || !state->tl_area || !state->alpha_area
+        || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label
+        || !state->setup_button || !state->setup_dialog || !state->setup_name_entry || !state->setup_thickness_spin || !state->setup_diameter_spin
+        || !state->setup_du_spin || !state->setup_dd_spin || !state->setup_temp_spin || !state->setup_speed_label || !state->setup_fmax_label
+        || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button || !state->export_button) {
 
         fprintf(stderr, "app_activate: Failed to get all widgets.\n");
         g_object_unref(builder);
@@ -1338,18 +1665,37 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     //Setup drawing + button callbacks
     setup_callbacks(state);
 
-    //Try load reference if present, init L spin and cache ref flag
-    if (transmission_load_reference("reference.txt") == 0) {
-        printf("transmission: loaded default file 'reference.txt'\n");
+    //Now connect setup dialog signals
+    g_signal_connect(state->setup_button,            "clicked", G_CALLBACK(on_setup_clicked), state);
+    g_signal_connect(state->setup_temp_spin,         "value-changed", G_CALLBACK(on_setup_temp_changed), state);
+    g_signal_connect(state->setup_diameter_spin,     "value-changed", G_CALLBACK(on_setup_geom_changed), state);
+    g_signal_connect(state->setup_complete_button,   "clicked", G_CALLBACK(on_setup_complete_clicked), state);
+    g_signal_connect(state->setup_save_button,       "clicked", G_CALLBACK(on_setup_save_clicked), state);
+    g_signal_connect(state->setup_cancel_button,     "clicked", G_CALLBACK(on_setup_cancel_clicked), state);
+    g_signal_connect(state->setup_dialog,            "close-request", G_CALLBACK(on_setup_dialog_closed), state);
+    g_signal_connect(state->export_button,           "clicked", G_CALLBACK(on_export_csv_clicked), state);
+
+    //Load saved experiment config if present
+    if (experiment_load_json(state->experiment, "experiment_setup.json") == 0) {
+        printf("experiment: loaded from 'experiment_setup.json'\n");
+        if (state->experiment->has_reference) {
+            //Restore reference into transmission.c
+            transmission_set_reference_from_h12(
+                state->experiment->ref_real,
+                state->experiment->ref_imag,
+                state->experiment->thickness_m,
+                SAMPLE_RATE,
+                state->experiment->num_bins,
+                state->experiment->valid_bins,
+                state->experiment->mean_coherence);
+        }
     }
 
     state->reference_loaded = transmission_has_reference();
+    state->setup_capturing_ref = 0;
 
-    {
-        const double L_m = transmission_get_thickness_m();
-        gtk_spin_button_set_value(GTK_SPIN_BUTTON(state->L_spin), L_m * 1000.0);
-        g_signal_connect(state->L_spin, "value-changed", G_CALLBACK(on_L_spin_changed), state);
-    }
+    //Sync transmission thickness from experiment config
+    transmission_set_thickness_m(state->experiment->thickness_m);
 
     update_transmission_results(state);
 
@@ -1376,6 +1722,8 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
      * Some window managers ignore the XML property if other hints are set.
      */
     gtk_window_set_resizable(GTK_WINDOW(state->window), TRUE);
+
+    gtk_widget_set_sensitive(state->export_button, FALSE);
 
     gtk_window_present(GTK_WINDOW(state->window));
 
@@ -1412,7 +1760,6 @@ int gui_run(const int argc, char **argv, RingBuffer *rb)
         return -1;
     }
 
-
     GUIState *state = calloc(1, sizeof(GUIState));
     if (state == NULL) {
         fprintf(stderr, "gui_run: failed to allocate GUI state\n");
@@ -1427,6 +1774,18 @@ int gui_run(const int argc, char **argv, RingBuffer *rb)
     state->num_freq_bins = FFT_SIZE / 2;
     state->measure_num_bins = measure_get_num_bins();
     state->is_streaming = 0;
+
+    //Allovate experiment config ->loaded from JSON in app_activate()
+    state->experiment = (ExperimentConfig*)malloc(sizeof(ExperimentConfig));
+    if (!state->experiment) {
+        fprintf(stderr, "gui_run: experiment allocation failed\n");
+        free(state);
+        measure_free();
+        analysis_free();
+        transmission_free();
+        return -1;
+    }
+    experiment_init(state->experiment, state->measure_num_bins);
 
     state->channel_mode = CHANNEL_MODE_MONO;
 
@@ -1490,6 +1849,12 @@ int gui_run(const int argc, char **argv, RingBuffer *rb)
     free(state->waveform_buffer_ch2);
     free(state->spectrum_buffer_ch1);
     free(state->spectrum_buffer_ch2);
+
+    if (state->experiment) {
+        experiment_free(state->experiment);
+        free(state->experiment);
+    }
+
     free(state);
 
     measure_free();

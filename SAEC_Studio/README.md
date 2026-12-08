@@ -25,11 +25,17 @@ It is designed as the software frontend for the acoustic impedance tube project,
   6. Brownian noise (future)
 - **Dark/Light theme toggle** – for comfortable viewing (activated based on System setting)
 - **STM32 USB Audio support** – replaces PC mic stream with custom SAEC_DAQ streams.
-- **Multi‑tab display** – separate tabs for waveforms, FFT spectra and Transfer Function.
+- **Multi‑tab display** – separate tabs for waveforms, FFT spectra, Transfer Function and Transmission params.
 - **Two-channel (stereo) input signal processing**
 - **Cross‑spectrum & auto‑spectrum** – `S12`, `S11`, `S22` with Welch's spectral averaging
 - **Transfer function** – `H12 = S12 / S11` on one-sided spectra
 - **Coherence function** – `γ²(f)` to validate measurement quality
+- **Complex pressure transmission coefficient** `Tp (f ) = |Tp (f )| exp[jφT (f )]`
+- **Normal-incidence transmission loss** `T (f ) = |Tp (f )|2`
+- **SPL attenuation** `Lp,2 (f ) = 20 log10 (|P2,rms (f )| / pref)`
+- **Transmission phase response**
+- **Group Delay**
+- **Inferred energy absorption under perfect matching assumption** `α_inferred (f ) = 1 − T (f ) = 1 − |Tp (f )|2`
 
 ![snip_v0.4.0.png](snip_v0.4.0.png)
   
@@ -37,19 +43,14 @@ It is designed as the software frontend for the acoustic impedance tube project,
 
 ### 🖥️ GUI Enhancements
 
-- **More tab display** – Reflection and absorption coefficient plots. (with axes)
 - **Peak frequency marker** – click‑to‑measure dominant frequency
 - **Data logging** – save raw WAV files, CSV with timestamps, and JSON metadata (sample info)
 - **Export plots** – save waveforms/spectrums as PNG
 
 
-### 📊 Heavy DSP Backend
-
+### 📊 DSP Backend
 - **Four channel input signal processing**
-- **Reflection coefficient** – `R`
-- **Normal incidence absorption coefficient** – `α(f) = 1 - |R(f)|²`
-- **Surface impedance** – real and imaginary parts
-- **Frequency‑dependent uncertainty** – confidence intervals based on coherence
+
 
 ### 🔌 Hardware Integration
 - **Simultaneous 4‑channel capture** – for full four‑microphone transmission loss measurements

@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+    <requires lib="gtk" version="4.0"/>
+
+    <object class="GtkWindow" id="setup_dialog">
+        <property name="title">Experiment Setup &amp; Reference Capture</property>
+        <property name="modal">True</property>
+        <property name="default-width">520</property>
+        <property name="default-height">620</property>
+        <property name="resizable">True</property>
+        <child>
+            <object class="GtkScrolledWindow">
+                <property name="hscrollbar-policy">never</property>
+                <property name="vscrollbar-policy">automatic</property>
+                <child>
+                    <object class="GtkBox" id="setup_vbox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">10</property>
+                        <property name="margin-start">14</property>
+                        <property name="margin-end">14</property>
+                        <property name="margin-top">12</property>
+                        <property name="margin-bottom">12</property>
+
+                        <!-- ========== Specimen ========== -->
+                        <child>
+                            <object class="GtkFrame" id="setup_specimen_frame">
+                                <property name="label">Specimen</property>
+                                <child>
+                                    <object class="GtkBox" id="setup_specimen_box">
+                                        <property name="orientation">vertical</property>
+                                        <property name="spacing">6</property>
+                                        <property name="margin-start">8</property>
+                                        <property name="margin-end">8</property>
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                        <child>
+                                            <object class="GtkBox" id="setup_name_row">
+                                                <property name="orientation">horizontal</property>
+                                                <property name="spacing">8</property>
+                                                <child>
+                                                    <object class="GtkLabel">
+                                                        <property name="label">Name:</property>
+                                                        <property name="width-chars">16</property>
+                                                        <property name="xalign">0</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkEntry" id="setup_name_entry">
+                                                        <property name="hexpand">True</property>
+                                                        <property name="text">Default_Sample</property>
+                                                    </object>
+                                                </child>
+                                            </object>
+                                        </child>
+                                        <child>
+                                            <object class="GtkBox" id="setup_thickness_row">
+                                                <property name="orientation">horizontal</property>
+                                                <property name="spacing">8</property>
+                                                <child>
+                                                    <object class="GtkLabel">
+                                                        <property name="label">Thickness L:</property>
+                                                        <property name="width-chars">16</property>
+                                                        <property name="xalign">0</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkSpinButton" id="setup_thickness_spin">
+                                                        <property name="adjustment">
+                                                            <object class="GtkAdjustment">
+                                                                <property name="lower">1.0</property>
+                                                                <property name="upper">500.0</property>
+                                                                <property name="step-increment">1.0</property>
+                                                                <property name="page-increment">10.0</property>
+                                                                <property name="value">25.0</property>
+                                                            </object>
+                                                        </property>
+                                                        <property name="digits">1</property>
+                                                        <property name="width-chars">8</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkLabel">
+                                                        <property name="label">mm</property>
+                                                    </object>
+                                                </child>
+                                            </object>
+                                        </child>
+                                    </object>
+                                </child>
+                            </object>
+                        </child>
+
+                        <!-- ========== Tube Geometry ========== -->
+                        <child>
+                            <object class="GtkFrame" id="setup_geom_frame">
+                                <property name="label">Tube Geometry</property>
+                                <child>
+                                    <object class="GtkBox" id="setup_geom_box">
+                                        <property name="orientation">vertical</property>
+                                        <property name="spacing">6</property>
+                                        <property name="margin-start">8</property>
+                                        <property name="margin-end">8</property>
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                        <child>
+                                            <object class="GtkBox">
+                                                <property name="orientation">horizontal</property>
+                                                <property name="spacing">8</property>
+                                                <child>
+                                                    <object class="GtkLabel">
+                                                        <property name="label">Tube diameter D:</property>
+                                                        <property name="width-chars">16</property>
+                                                        <property name="xalign">0</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkSpinButton" id="setup_diameter_spin">
+                                                        <property name="adjustment">
+                                                            <object class="GtkAdjustment">
+                                                                <property name="lower">10.0</property>
+                                                                <property name="upper">500.0</property>
+                                                                <property name="step-increment">1.0</property>
+                                                                <property name="page-increment">10.0</property>
+                                                                <property name="value">100.0</property>
+                                                            </object>
+                                                        </property>
+                                                        <property name="digits">1</property>
+                                                        <property name="width-chars">8</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkLabel"><property name="label">mm</property></object>
+                                                </child>
+                                            </object>
+                                        </child>
+                                        <child>
+                                            <object class="GtkBox">
+                                                <property name="orientation">horizontal</property>
+                                                <property name="spacing">8</property>
+                                                <child>
+                                                    <object class="GtkLabel">
+                                                        <property name="label">Mic 1 distance d_u:</property>
+                                                        <property name="width-chars">16</property>
+                                                        <property name="xalign">0</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkSpinButton" id="setup_du_spin">
+                                                        <property name="adjustment">
+                                                            <object class="GtkAdjustment">
+                                                                <property name="lower">10.0</property>
+                                                                <property name="upper">2000.0</property>
+                                                                <property name="step-increment">1.0</property>
+                                                                <property name="page-increment">10.0</property>
+                                                                <property name="value">150.0</property>
+                                                            </object>
+                                                        </property>
+                                                        <property name="digits">1</property>
+                                                        <property name="width-chars">8</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkLabel"><property name="label">mm</property></object>
+                                                </child>
+                                            </object>
+                                        </child>
+                                        <child>
+                                            <object class="GtkBox">
+                                                <property name="orientation">horizontal</property>
+                                                <property name="spacing">8</property>
+                                                <child>
+                                                    <object class="GtkLabel">
+                                                        <property name="label">Mic 2 distance d_d:</property>
+                                                        <property name="width-chars">16</property>
+                                                        <property name="xalign">0</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkSpinButton" id="setup_dd_spin">
+                                                        <property name="adjustment">
+                                                            <object class="GtkAdjustment">
+                                                                <property name="lower">10.0</property>
+                                                                <property name="upper">2000.0</property>
+                                                                <property name="step-increment">1.0</property>
+                                                                <property name="page-increment">10.0</property>
+                                                                <property name="value">150.0</property>
+                                                            </object>
+                                                        </property>
+                                                        <property name="digits">1</property>
+                                                        <property name="width-chars">8</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkLabel"><property name="label">mm</property></object>
+                                                </child>
+                                            </object>
+                                        </child>
+                                    </object>
+                                </child>
+                            </object>
+                        </child>
+
+                        <!-- ========== Environment ========== -->
+                        <child>
+                            <object class="GtkFrame" id="setup_env_frame">
+                                <property name="label">Environment</property>
+                                <child>
+                                    <object class="GtkBox" id="setup_env_box">
+                                        <property name="orientation">vertical</property>
+                                        <property name="spacing">6</property>
+                                        <property name="margin-start">8</property>
+                                        <property name="margin-end">8</property>
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                        <child>
+                                            <object class="GtkBox">
+                                                <property name="orientation">horizontal</property>
+                                                <property name="spacing">8</property>
+                                                <child>
+                                                    <object class="GtkLabel">
+                                                        <property name="label">Temperature:</property>
+                                                        <property name="width-chars">16</property>
+                                                        <property name="xalign">0</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkSpinButton" id="setup_temp_spin">
+                                                        <property name="adjustment">
+                                                            <object class="GtkAdjustment">
+                                                                <property name="lower">-10.0</property>
+                                                                <property name="upper">50.0</property>
+                                                                <property name="step-increment">0.5</property>
+                                                                <property name="page-increment">5.0</property>
+                                                                <property name="value">20.0</property>
+                                                            </object>
+                                                        </property>
+                                                        <property name="digits">1</property>
+                                                        <property name="width-chars">8</property>
+                                                    </object>
+                                                </child>
+                                                <child>
+                                                    <object class="GtkLabel"><property name="label">°C</property></object>
+                                                </child>
+                                            </object>
+                                        </child>
+                                        <child>
+                                            <object class="GtkLabel" id="setup_speed_label">
+                                                <property name="label">Speed of sound: 343.4 m/s</property>
+                                                <property name="halign">start</property>
+                                                <attributes><attribute name="scale" value="0.9"/></attributes>
+                                            </object>
+                                        </child>
+                                        <child>
+                                            <object class="GtkLabel" id="setup_fmax_label">
+                                                <property name="label">Plane-wave limit: 2010.4 Hz</property>
+                                                <property name="halign">start</property>
+                                                <attributes><attribute name="scale" value="0.9"/></attributes>
+                                            </object>
+                                        </child>
+                                    </object>
+                                </child>
+                            </object>
+                        </child>
+
+                        <!-- ========== Reference ========== -->
+                        <child>
+                            <object class="GtkFrame" id="setup_ref_frame">
+                                <property name="label">Reference Capture</property>
+                                <child>
+                                    <object class="GtkBox" id="setup_ref_box">
+                                        <property name="orientation">vertical</property>
+                                        <property name="spacing">6</property>
+                                        <property name="margin-start">8</property>
+                                        <property name="margin-end">8</property>
+                                        <property name="margin-top">6</property>
+                                        <property name="margin-bottom">6</property>
+                                        <child>
+                                            <object class="GtkLabel" id="setup_ref_msg">
+                                                <property name="label">Ensure the tube is empty (no sample) and the tube termination is installed before capturing the reference. This 10-second log sweep will cancel out microphone mismatch and establish the acoustic baseline.</property>
+                                                <property name="wrap">True</property>
+                                                <property name="xalign">0</property>
+                                                <attributes><attribute name="scale" value="0.9"/></attributes>
+                                            </object>
+                                        </child>
+                                        <child>
+                                            <object class="GtkProgressBar" id="setup_progress">
+                                                <property name="show-text">True</property>
+                                                <property name="fraction">0.0</property>
+                                                <property name="text">Idle</property>
+                                            </object>
+                                        </child>
+                                        <child>
+                                            <object class="GtkLabel" id="setup_status_label">
+                                                <property name="label">Not started.</property>
+                                                <property name="halign">start</property>
+                                                <property name="wrap">True</property>
+                                                <attributes><attribute name="scale" value="0.9"/></attributes>
+                                            </object>
+                                        </child>
+                                    </object>
+                                </child>
+                            </object>
+                        </child>
+
+                        <!-- ========== Buttons ========== -->
+                        <child>
+                            <object class="GtkSeparator">
+                                <property name="orientation">horizontal</property>
+                            </object>
+                        </child>
+                        <child>
+                            <object class="GtkBox" id="setup_button_row">
+                                <property name="orientation">horizontal</property>
+                                <property name="spacing">8</property>
+                                <property name="halign">end</property>
+                                <child>
+                                    <object class="GtkButton" id="setup_cancel_button">
+                                        <property name="label">Cancel</property>
+                                    </object>
+                                </child>
+                                <child>
+                                    <object class="GtkButton" id="setup_save_button">
+                                        <property name="label">Save</property>
+                                        <property name="sensitive">False</property>
+                                    </object>
+                                </child>
+                                <child>
+                                    <object class="GtkButton" id="setup_complete_button">
+                                        <property name="label">Complete Setup</property>
+                                        <property name="css-classes">suggested-action</property>
+                                    </object>
+                                </child>
+                            </object>
+                        </child>
+                    </object>
+                </child>
+            </object>
+        </child>
+    </object>
+</interface>
