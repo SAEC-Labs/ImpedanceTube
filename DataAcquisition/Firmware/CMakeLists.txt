@@ -45,7 +45,7 @@ add_executable(${PROJECT_NAME}
     Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.c
 
 
-    startup_stm32f401xc.s
+    Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f411xe.s
 )
 
 
@@ -72,7 +72,7 @@ ${CMAKE_SOURCE_DIR}
 target_compile_definitions(${PROJECT_NAME} PRIVATE
 
     USE_HAL_DRIVER
-    STM32F401xC
+    STM32F411xE
 
     CFG_TUSB_MCU=OPT_MCU_STM32F4
     CFG_TUSB_OS=OPT_OS_NONE 

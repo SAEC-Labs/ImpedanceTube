@@ -38,6 +38,8 @@
 /* USER CODE BEGIN PD */
 
 #define AUDIO_BUFFER_SIZE 192
+#define PCM_BLOCK_SAMPLE_COUNT (AUDIO_BUFFER_SIZE / 2)
+#define PCM_QUEUE_BLOCK_COUNT 8
 
 /* USER CODE END PD */
 
@@ -60,9 +62,11 @@ PCD_HandleTypeDef hpcd_USB_OTG_FS;
 /* USER CODE BEGIN PV */
 
 uint16_t adc_buffer[AUDIO_BUFFER_SIZE];
-int16_t pcm_buffer[AUDIO_BUFFER_SIZE];
-
-volatile uint8_t adc_conv_cplt = 0;
+static int16_t pcm_queue[PCM_QUEUE_BLOCK_COUNT][PCM_BLOCK_SAMPLE_COUNT];
+static volatile uint8_t pcm_queue_head = 0;
+static volatile uint8_t pcm_queue_tail = 0;
+static volatile uint32_t pcm_queue_overruns = 0;
+static uint16_t pcm_queue_write_offset = 0;
 
 enum
 {
@@ -86,6 +90,8 @@ static void MX_USB_OTG_FS_PCD_Init(void);
 /* USER CODE BEGIN PFP */
 
 static void led_blinking_task(void);
+static void audio_stream_task(void);
+static void adc_dma_block_ready(uint16_t offset);
 
 /* USER CODE END PFP */
 
@@ -151,16 +157,82 @@ static void led_blinking_task(void)
   HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
 }
 
+static uint8_t pcm_queue_next(uint8_t index)
+{
+  index++;
+  return index == PCM_QUEUE_BLOCK_COUNT ? 0 : index;
+}
+
+static void adc_dma_block_ready(uint16_t offset)
+{
+  uint8_t head = pcm_queue_head;
+  uint8_t next = pcm_queue_next(head);
+  uint8_t tail = pcm_queue_tail;
+  __DMB();
+
+  if (next == tail)
+  {
+    pcm_queue_overruns++;
+    return;
+  }
+
+  for (uint16_t i = 0; i < PCM_BLOCK_SAMPLE_COUNT; i++)
+  {
+    int32_t centered_sample = (int32_t)adc_buffer[offset + i] - 2048;
+    pcm_queue[head][i] = (int16_t)(centered_sample * 16);
+  }
+
+  __DMB();
+  pcm_queue_head = next;
+}
+
+void HAL_ADC_ConvHalfCpltCallback(ADC_HandleTypeDef *hadc)
+{
+  if (hadc->Instance == ADC1)
+  {
+    adc_dma_block_ready(0);
+  }
+}
+
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
   if (hadc->Instance == ADC1)
   {
-    for (uint16_t i = 0; i < AUDIO_BUFFER_SIZE; i++)
-    {
-      // Convert 12-bit unsigned ADC (0..4095, Vref/2=2048) to 16-bit signed PCM (-32768..+32752)
-      pcm_buffer[i] = (int16_t)(((int32_t)adc_buffer[i] - 2048) << 4);
-    }
-    adc_conv_cplt = 1;
+    adc_dma_block_ready(PCM_BLOCK_SAMPLE_COUNT);
+  }
+}
+
+static void audio_stream_task(void)
+{
+  if (!tud_mounted() || !is_audio_streaming_active())
+  {
+    pcm_queue_write_offset = 0;
+    uint8_t head = pcm_queue_head;
+    __DMB();
+    pcm_queue_tail = head;
+    return;
+  }
+
+  uint8_t tail = pcm_queue_tail;
+  uint8_t head = pcm_queue_head;
+  if (tail == head)
+  {
+    return;
+  }
+  __DMB();
+
+  uint16_t block_bytes = sizeof(pcm_queue[0]);
+  uint16_t remaining = block_bytes - pcm_queue_write_offset;
+  uint16_t written = tud_audio_write(
+      (const uint8_t *)pcm_queue[tail] + pcm_queue_write_offset,
+      remaining);
+  pcm_queue_write_offset += written;
+
+  if (pcm_queue_write_offset == block_bytes)
+  {
+    __DMB();
+    pcm_queue_tail = pcm_queue_next(tail);
+    pcm_queue_write_offset = 0;
   }
 }
 
@@ -211,14 +283,16 @@ int main(void)
   const char usb_ok[] = "[USB] TinyUSB Initialized, waiting for host...\r\n";
   HAL_UART_Transmit(&huart1, (const uint8_t *)usb_ok, strlen(usb_ok), 100);
 
-  /* Start TIM2 for precise 48 kHz sampling trigger */
-  HAL_TIM_Base_Start(&htim2);
+  /* Arm circular ADC DMA before enabling the sampling trigger. */
+  if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_buffer, AUDIO_BUFFER_SIZE) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
-  /* Start ADC DMA */
-  HAL_ADC_Start_DMA(
-      &hadc1,
-      (uint32_t *)adc_buffer,
-      AUDIO_BUFFER_SIZE);
+  if (HAL_TIM_Base_Start(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
   /* USER CODE END 2 */
 
@@ -238,19 +312,15 @@ int main(void)
      */
     led_blinking_task();
 
-    /*
-     * Send 16-bit signed PCM ADC samples to USB Audio endpoint (only when streaming is active!)
-     */
-    if (adc_conv_cplt)
-    {
-      if (tud_mounted() && is_audio_streaming_active())
-      {
-        tud_audio_write(
-            pcm_buffer,
-            sizeof(pcm_buffer));
-      }
+    audio_stream_task();
 
-      adc_conv_cplt = 0;
+    static uint32_t reported_overruns = 0;
+    uint32_t current_overruns = pcm_queue_overruns;
+    if (current_overruns != reported_overruns)
+    {
+      static const char msg[] = "[Audio] PCM queue overflow\r\n";
+      HAL_UART_Transmit(&huart1, (const uint8_t *)msg, sizeof(msg) - 1, 100);
+      reported_overruns = current_overruns;
     }
   }
 
@@ -336,7 +406,7 @@ static void MX_ADC1_Init(void)
   hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
   hadc1.Init.NbrOfConversion = 2;
   hadc1.Init.DMAContinuousRequests = ENABLE;
-  hadc1.Init.EOCSelection = ADC_EOC_SEQ_CONV;
+  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
   if (HAL_ADC_Init(&hadc1) != HAL_OK)
   {
     Error_Handler();
