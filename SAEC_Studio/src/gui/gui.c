@@ -1555,6 +1555,26 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
 
     g_application_hold(G_APPLICATION(app));
 
+    //Register our custom icon path for the window icon
+    GdkDisplay *display = gdk_display_get_default();
+    GtkIconTheme *icon_theme = gtk_icon_theme_get_for_display(display);
+    gtk_icon_theme_add_resource_path(icon_theme, "/com/saecstudio/ui"); //our GResource prefix
+    gtk_window_set_default_icon_name("icon");
+
+    //Add custom CSS for the splash screen and colours
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(css,
+        ".splash-window { background-color: #0F172A; border-radius: 20px; }"
+        ".destructive-action { background: #E53E3E; color: white; }"
+    );
+    gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_USER);
+    g_object_unref(css);
+
+    //Force Dark Theme by default
+    GtkSettings *settings = gtk_settings_get_default();
+    g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, NULL);
+
+
     //GtkBuilder *builder = gtk_builder_new_from_file("main_window.ui");
     GtkBuilder *builder = gtk_builder_new_from_resource("/com/saecstudio/ui/main_window.ui");
 
@@ -1646,6 +1666,51 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     }
 
     state->builder = builder;
+
+    //SPLASH SCREEN LOGIC!
+    GtkWidget *splash = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(splash), 400, 400);
+    gtk_window_set_decorated(GTK_WINDOW(splash), FALSE);
+    gtk_window_set_resizable(GTK_WINDOW(splash), FALSE);
+    gtk_widget_add_css_class(splash, "splash-window");
+
+    //Wrap picture in a box to center it
+    GtkWidget *splash_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_halign(splash_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(splash_box, GTK_ALIGN_CENTER);
+
+    //Load the image, GtkPicture scales nicely
+    GtkWidget *pic = gtk_picture_new_for_resource("/com/saecstudio/ui/icon.png");
+    gtk_picture_set_can_shrink(GTK_PICTURE(pic), TRUE);
+    gtk_widget_set_size_request(pic, 300, 300); //Keep it centered and sized
+
+    gtk_box_append(GTK_BOX(splash_box), pic);
+    gtk_window_set_child(GTK_WINDOW(splash), splash_box);
+
+    gtk_window_present(GTK_WINDOW(splash));
+
+    //Force splash screen to render immediately before we block on audio_init
+    while (g_main_context_iteration(NULL, FALSE));
+
+    //MOVED FROM main.c, see splash while audio probes the ALSA and ASIO/WASAPI devices
+    printf("Initializing audio subsystem... ");
+    if (audio_init(state->rb) != 0) {
+        fprintf(stderr, "FAILED\n");
+        gtk_window_destroy(GTK_WINDOW(splash));
+        g_application_quit(G_APPLICATION(app));
+        return;
+    }
+    printf("Ok (device: %s)\n", audio_get_device_name());
+
+    //Now wait the remainder of the splash time so it stays visible, ~1.5s total
+    GMainLoop *splash_loop = g_main_loop_new(NULL, FALSE);
+    g_timeout_add(1200, (GSourceFunc)g_main_loop_quit, splash_loop); //Slightly shorter since init took time
+    g_main_loop_run(splash_loop);
+    g_main_loop_unref(splash_loop);
+
+    //Destroy splash and show main window
+    gtk_window_destroy(GTK_WINDOW(splash));
+
 
     //Ensure dialog buttons are visible
     gtk_widget_set_visible(state->generate_button, TRUE);

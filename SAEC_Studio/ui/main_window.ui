@@ -4,6 +4,7 @@
 
     <object class="GtkApplicationWindow" id="main_window">
         <property name="title">SAEC Studio – ImpedanceTube Signal Viewer &amp; Analyzer</property>
+        <property name="icon-name">icon</property>
         <property name="default-width">1150</property>
         <property name="default-height">750</property>
         <property name="resizable">True</property>
@@ -20,29 +21,36 @@
                 <child>
                     <object class="GtkBox" id="control_box">
                         <property name="orientation">horizontal</property>
-                        <property name="spacing">12</property>
+                        <property name="spacing">8</property>
                         <property name="halign">fill</property>
 
-                        <!-- Buttons first -->
+                        <!-- Start/Stop Button -->
                         <child>
                             <object class="GtkToggleButton" id="start_stop_button">
-                                <property name="label">Start</property>
+                                <property name="label">▶ Start</property>
                                 <property name="hexpand">False</property>
+                                <property name="css-classes">suggested-action</property>
                             </object>
                         </child>
+
+                        <!-- Measure Button -->
                         <child>
                             <object class="GtkButton" id="measure_button">
-                                <property name="label">Measure</property>
+                                <property name="label">⏺ Measure</property>
                                 <property name="hexpand">False</property>
                             </object>
                         </child>
+
+                        <!-- Rescan Button -->
                         <child>
                             <object class="GtkButton" id="rescan_button">
-                                <property name="label">Rescan</property>
+                                <property name="label">🔄 Rescan</property>
                                 <property name="hexpand">False</property>
                                 <property name="tooltip-text">Rescan audio devices</property>
                             </object>
                         </child>
+
+                        <!-- Setup Button -->
                         <child>
                             <object class="GtkButton" id="setup_button">
                                 <property name="label">⚙ Setup</property>
@@ -50,21 +58,24 @@
                                 <property name="tooltip-text">Experiment setup &amp; reference capture</property>
                             </object>
                         </child>
+
+                        <!-- Export Button -->
                         <child>
                             <object class="GtkButton" id="export_button">
-                                <property name="label">📥 Export CSV</property>
+                                <property name="label">📥 Export</property>
                                 <property name="hexpand">False</property>
                                 <property name="sensitive">False</property>
                                 <property name="tooltip-text">Export current measurement to CSV</property>
                             </object>
                         </child>
 
-                        <!-- Device group: label + dropdown tightly bound -->
+                        <!-- Device group -->
                         <child>
                             <object class="GtkBox" id="device_group">
                                 <property name="orientation">horizontal</property>
                                 <property name="spacing">6</property>
                                 <property name="hexpand">True</property>
+                                <property name="margin-start">10</property>
                                 <child>
                                     <object class="GtkLabel" id="device_label">
                                         <property name="label">Device:</property>
@@ -78,7 +89,7 @@
                             </object>
                         </child>
 
-                        <!-- Signal group: label + dropdown tightly bound -->
+                        <!-- Signal group -->
                         <child>
                             <object class="GtkBox" id="signal_group">
                                 <property name="orientation">horizontal</property>
