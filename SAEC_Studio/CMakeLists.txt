@@ -69,6 +69,8 @@ add_executable(SAEC_Studio main.c
         src/experiment.h
         src/export.c
         src/export.h
+        src/signals/brownian_noise.c
+        src/signals/brownian_noise.h
 )
 
 # Link the libs
@@ -95,5 +97,23 @@ target_compile_options(SAEC_Studio PRIVATE
         ${CAIRO_CFLAGS_OTHER}
         ${PORTAUDIO_CFLAGS_OTHER}
 )
+
+# ---------------------------------------------------------------------
+# Installation Rules for Linux. icon and App Menu Integration
+# -------------------------------------------------------------------
+include(GNUInstallDirs)
+
+# 1. Install the executable
+install(TARGETS SAEC_Studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# 2. Install the icon to the standard system icon directory
+# We rename it to "saec-studio.png" so it matches the Icon= name in the .desktop file
+install(FILES ui/icon.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
+        RENAME saec-studio.png)
+
+# 3. Install the .desktop file to the applications menu
+install(FILES saec-studio.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
 
