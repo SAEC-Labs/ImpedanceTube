@@ -16,6 +16,7 @@
 #include "signals/linear_sweep.h"
 #include "signals/log_sweep.h"
 #include "signals//white_noise.h"
+#include "signals/brownian_noise.h"
 #include "signals/pink_noise.h"
 
 #define MAX_DEVICES 32
@@ -70,9 +71,11 @@ static float generate_signal_sample(const SignalParams *params, const uint64_t s
             return white_noise_generate_sample(sample_index);
         case SIGNAL_PINK_NOISE:
             return pink_noise_generate_sample(sample_index);
+        case SIGNAL_BROWNIAN_NOISE:
+            return brownian_noise_generate_sample(sample_index);
 
         default:
-            return 0.0f; //other types not yet implemented
+            return 0.0f;
     }
 }
 
@@ -365,8 +368,9 @@ int audio_update_signal_params(const SignalParams *params) {
             case SIGNAL_PINK_NOISE:
                 pink_noise_init(&current_params);
                 break;
+            case SIGNAL_BROWNIAN_NOISE: brownian_noise_init(&current_params);
+                break;
             default:
-                //other types: do nothing yet
                 break;
         }
     }
