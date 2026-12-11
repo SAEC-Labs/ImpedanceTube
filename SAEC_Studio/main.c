@@ -58,13 +58,13 @@ int main(int argc, char **argv) {
     }
     printf("Ok\n");
 
-    //initialize audio
+    /*initialize audio
     printf("Initializing audio subsystem... ");
     if (audio_init(rb) != 0) {
         fprintf(stderr, "audio_init failed\n");
         ring_buffer_destroy(rb); //make sure to destroy the buffer
         return 1;
-    }
+    } */
     printf("Ok (device: %s)\n", audio_get_device_name());
 
     //measure selftest
