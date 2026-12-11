@@ -747,7 +747,7 @@ static void on_draw_coherence(GtkDrawingArea *area, cairo_t *cr, const int width
 
 //15 beast arguments: TODOO: use less arguments (try split the function into two) ??
 static void draw_curve_with_axes(cairo_t *cr, const int width, const int height, const float *data, const int *valid_mask, const int num_bins,
-    const double y_min, const double y_max, const int y_log, const char *y_label, const char *y_unit, const double r, const double g, const double b, const char *no_data_msg)
+    const double y_min, const double y_max, const int y_log, const char *y_label, const char *y_unit, const double r, const double g, const double b, const double f_limit, const char *no_data_msg)
 {
     cairo_set_source_rgb(cr, 0.08, 0.08, 0.10);
     cairo_paint(cr);
@@ -760,6 +760,25 @@ static void draw_curve_with_axes(cairo_t *cr, const int width, const int height,
     const AxisConfig y_axis = { .label = y_label, .unit = y_unit, .min_value = y_min, .max_value = y_max, .log_scale = y_log, .num_ticks = 5 };
 
     plot_draw_axes(cr, &frame, &x_axis, &y_axis);
+
+    //Draw plane-wave limit line
+    if (f_limit > 0.0 && f_limit < nyquist) {
+        const double px = plot_map_x(&frame, &x_axis, f_limit);
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, 1.0, 0.3, 0.3, 0.6); //Red dashed line
+        cairo_set_line_width(cr, 1.5);
+        cairo_set_dash(cr, (double[]){6.0, 4.0}, 2, 0.0);
+        cairo_move_to(cr, px, frame.plot_y);
+        cairo_line_to(cr, px, frame.plot_y + frame.plot_h);
+        cairo_stroke(cr);
+
+        //Label it: Optional
+        cairo_set_source_rgba(cr, 1.0, 0.3, 0.3, 0.8);
+        cairo_set_font_size(cr, 10);
+        cairo_move_to(cr, px + 4, frame.plot_y + 12);
+        cairo_show_text(cr, "Plane-Wave Limit");
+        cairo_restore(cr);
+    }
 
     if (data == NULL || valid_mask == NULL || num_bins <= 1) {
         cairo_set_source_rgb(cr, 0.55, 0.55, 0.60);
@@ -776,6 +795,8 @@ static void draw_curve_with_axes(cairo_t *cr, const int width, const int height,
 
     cairo_set_source_rgb(cr, r, g, b);
     cairo_set_line_width(cr, 1.6);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
 
     int started = 0;
     int prev_valid = 0;
@@ -824,9 +845,10 @@ static void on_draw_tl(GtkDrawingArea *area, cairo_t *cr, const int width, const
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_TL_db() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -10.0, 80.0, 0, "TL", "dB", 0.3, 0.9, 0.7, msg);
+                         state->measure_num_bins, -10.0, 80.0, 0, "TL", "dB", 0.3, 0.9, 0.7, f_limit, msg);
 }
 
 static void on_draw_alpha(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
@@ -834,9 +856,10 @@ static void on_draw_alpha(GtkDrawingArea *area, cairo_t *cr, const int width, co
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_inferred_alpha() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -0.2, 1.2, 0, "α", "", 0.9, 0.7, 0.3, msg);
+                         state->measure_num_bins, -0.2, 1.2, 0, "α", "", 0.9, 0.7, 0.3, f_limit, msg);
 }
 
 static void on_draw_phase(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
@@ -844,9 +867,10 @@ static void on_draw_phase(GtkDrawingArea *area, cairo_t *cr, const int width, co
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_phase_unwrapped() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -40.0, 10.0, 0, "Phase", "rad", 0.4, 0.6, 1.0, msg);
+                         state->measure_num_bins, -40.0, 10.0, 0, "Phase", "rad", 0.4, 0.6, 1.0, f_limit, msg);
 }
 
 static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
@@ -854,9 +878,10 @@ static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int wid
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_group_delay_us() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, msg);
+                         state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, f_limit, msg);
 }
 
 static double tl_at_freq(const double hz_target, const int nb, const float *tl, const int *valid) {
@@ -1473,7 +1498,12 @@ static void on_start_stop_toggled(GtkToggleButton *button, gpointer user_data)
     if (gtk_toggle_button_get_active(button)) {
         if (audio_start() == 0) {
             state->is_streaming = 1;
-            gtk_button_set_label(GTK_BUTTON(button), "Stop");
+            gtk_button_set_label(GTK_BUTTON(button), "⏹ Stop");
+
+            //Change to Red
+            gtk_widget_remove_css_class(GTK_WIDGET(button), "suggested-action");
+            gtk_widget_add_css_class(GTK_WIDGET(button), "destructive-action");
+
             refresh_status(state);
         } else {
             gtk_toggle_button_set_active(button, FALSE);
@@ -1482,7 +1512,11 @@ static void on_start_stop_toggled(GtkToggleButton *button, gpointer user_data)
     } else {
         if (audio_stop() == 0) {
             state->is_streaming = 0;
-            gtk_button_set_label(GTK_BUTTON(button), "Start");
+            gtk_button_set_label(GTK_BUTTON(button), "▶ Start");
+
+            //Change back to Green
+            gtk_widget_remove_css_class(GTK_WIDGET(button), "destructive-action");
+            gtk_widget_add_css_class(GTK_WIDGET(button), "suggested-action");
 
             //Clear all buffers
             state->waveform_frames = 0;
