@@ -34,7 +34,6 @@
  * With tick = 25 ms (40 Hz), we need ≥ 1103 frames; so we read 4096 (~_~) */
 #define GUI_MAX_READ_FRAMES  (2 * MEASURE_FFT_SIZE)   //4096
 
-
 //GUI state struct
 typedef struct {
     GtkApplication *app;
@@ -185,7 +184,7 @@ static void update_dialog_visibility(const GUIState *state)
         "Logarithmic Sweep",
         "White Noise",
         "Pink Noise",
-        "Brownian Noise (Future)"
+        "Brownian Noise"
     };
 
     GtkWidget *label = GTK_WIDGET(gtk_builder_get_object(state->builder, "dialog_signal_type_label"));
@@ -203,8 +202,8 @@ static void update_dialog_visibility(const GUIState *state)
 
     gtk_widget_set_visible(sine_box, selected == 0);
     gtk_widget_set_visible(sweep_box, selected == 1 || selected == 2); //linear sweep & log sweep share same params box
-    gtk_widget_set_visible(noise_box, selected == 3 || selected == 4);
-    gtk_widget_set_visible(future_box, selected == 5); //future brownian
+    gtk_widget_set_visible(noise_box, selected >= 3 && selected <= 5); //All noise types
+    gtk_widget_set_visible(future_box, FALSE);
 }
 
 static void show_signal_dialog(const GUIState *state)
@@ -215,7 +214,6 @@ static void show_signal_dialog(const GUIState *state)
         g_printerr("ERROR: dialog is NULL in show_signal_dialog()\n");
         return;
     }
-
 
     //set transient parent to prevent focus issues
     gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(state->window));
@@ -241,8 +239,7 @@ static gboolean on_dialog_closed(GtkWindow *dialog, gpointer user_data)
     return GDK_EVENT_STOP; //prevent default destruction
 }
 
-static void on_dialog_generate(const GtkButton *button, gpointer user_data)
-{
+static void on_dialog_generate(const GtkButton *button, gpointer user_data) {
     (void) button;
     GUIState *state = user_data;
     GtkBuilder *builder = state->builder;
@@ -294,14 +291,21 @@ static void on_dialog_generate(const GtkButton *button, gpointer user_data)
                     state->signal_params.amplitude);
             break;
         }
-        case SIGNAL_WHITE_NOISE:
+        case SIGNAL_WHITE_NOISE: {
             GtkScale *white_amp_scale = GTK_SCALE(gtk_builder_get_object(builder, "noise_amp_scale"));
             state->signal_params.amplitude = gtk_range_get_value(GTK_RANGE(white_amp_scale));
             break;
-        case SIGNAL_PINK_NOISE:
+        }
+        case SIGNAL_PINK_NOISE: {
             GtkScale *pink_amp_scale = GTK_SCALE(gtk_builder_get_object(builder, "noise_amp_scale"));
             state->signal_params.amplitude = gtk_range_get_value(GTK_RANGE(pink_amp_scale));
             break;
+        }
+        case SIGNAL_BROWNIAN_NOISE: {
+            GtkScale *red_amp_scale = GTK_SCALE(gtk_builder_get_object(builder, "noise_amp_scale"));
+            state->signal_params.amplitude = gtk_range_get_value(GTK_RANGE(red_amp_scale));
+            break;
+        }
         default:
             state->signal_params.is_active = 0;
             break;
@@ -457,7 +461,7 @@ static void populate_signal_type_combo(GUIState *state)
         "Logarithmic Sweep",
         "White Noise",
         "Pink Noise",
-        "Brownian Noise (Future)"
+        "Brownian Noise"
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(signal_names); i++) {
@@ -854,8 +858,6 @@ static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int wid
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_group_delay_us() : NULL, ready ? transmission_get_tl_valid() : NULL,
                          state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, msg);
 }
-
-/*esults text + L spin handler */
 
 static double tl_at_freq(const double hz_target, const int nb, const float *tl, const int *valid) {
     const double df = (double)SAMPLE_RATE / (2.0 * (double)(nb - 1));
@@ -1257,7 +1259,7 @@ static gboolean update_plots(gpointer user_data)
     //Measurement, feed all captured frames
     if (state->measurement_active) {
         const int r = measure_feed_block(state->deinterleaved_ch1, state->deinterleaved_ch2, frames_read);
-         if (r == 1) {
+        if (r == 1) {
             state->measurement_active = 0;
             state->measurement_complete = 1;
 
@@ -1519,7 +1521,6 @@ static void on_window_closed(GtkWindow *window, gpointer user_data)
 }
 
 
-
 //setup draw funcs and signal handlers
 static void setup_callbacks(GUIState *state) {
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->waveform_area_ch1), on_draw_waveform_ch1, state, NULL);
@@ -1735,8 +1736,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
 }
 
 
-int gui_run(const int argc, char **argv, RingBuffer *rb)
-{
+int gui_run(const int argc, char **argv, RingBuffer *rb) {
     if (rb == NULL) {
         fprintf(stderr, "gui_run: ring buffer is NULL\n");
         return -1;
