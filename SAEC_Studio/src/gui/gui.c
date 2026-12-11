@@ -50,6 +50,7 @@ typedef struct {
     GtkWidget *status_label;
     GtkWidget *device_combo;
     GtkWidget *signal_type_combo;
+    GtkWidget *edit_signal_button;
     GtkWidget *generate_button;
     GtkWidget *measure_button;
     GtkWidget *cancel_button;
@@ -380,6 +381,11 @@ static void on_rescan_clicked(const GtkButton *button, gpointer user_data)
     gtk_label_set_text(GTK_LABEL(state->status_label), status);
 }
 
+static void on_edit_signal_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    const GUIState *state = (GUIState*) user_data;
+    show_signal_dialog(state);
+}
 
 static void on_signal_type_changed(GObject *object, GParamSpec *pspec, gpointer user_data)
 {
@@ -1684,6 +1690,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     state->setup_save_button      = GTK_WIDGET(gtk_builder_get_object(builder, "setup_save_button"));
     state->setup_cancel_button    = GTK_WIDGET(gtk_builder_get_object(builder, "setup_cancel_button"));
     state->export_button          = GTK_WIDGET(gtk_builder_get_object(builder, "export_button"));
+    state->edit_signal_button     = GTK_WIDGET(gtk_builder_get_object(builder, "edit_signal_button"));
 
     if (!state->window || !state->waveform_area_ch1 || !state->waveform_area_ch2 || !state->spectrum_area_ch1
         || !state->spectrum_area_ch2 || !state->h12_area || !state->coherence_area || !state->waveform_col2 || !state->spectrum_col2
@@ -1692,7 +1699,8 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
         || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label
         || !state->setup_button || !state->setup_dialog || !state->setup_name_entry || !state->setup_thickness_spin || !state->setup_diameter_spin
         || !state->setup_du_spin || !state->setup_dd_spin || !state->setup_temp_spin || !state->setup_speed_label || !state->setup_fmax_label
-        || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button || !state->export_button) {
+        || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button
+        || !state->export_button || !state->edit_signal_button) {
 
         fprintf(stderr, "app_activate: Failed to get all widgets.\n");
         g_object_unref(builder);
@@ -1754,6 +1762,10 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     g_signal_connect(dialog, "close-request", G_CALLBACK(on_dialog_closed), state);
     g_signal_connect(state->generate_button, "clicked", G_CALLBACK(on_dialog_generate), state);
     g_signal_connect(state->cancel_button, "clicked", G_CALLBACK(on_dialog_cancel), state);
+
+    //To edit current signal params
+    g_signal_connect(state->edit_signal_button, "clicked", G_CALLBACK(on_edit_signal_clicked), state);
+
     gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(state->window));
 
     state->device_model = NULL;
