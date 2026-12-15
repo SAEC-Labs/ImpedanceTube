@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=SAEC Studio
+Comment=Impedance Tube Signal Viewer & Analyzer
+Exec=SAEC_Studio
+Icon=saec-studio
+Terminal=false
+Type=Application
+Categories=Science;Education;Engineering;

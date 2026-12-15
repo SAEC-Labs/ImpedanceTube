@@ -69,7 +69,16 @@ add_executable(SAEC_Studio main.c
         src/experiment.h
         src/export.c
         src/export.h
+        src/signals/brownian_noise.c
+        src/signals/brownian_noise.h
 )
+
+# Embed Windows .ico into the executable (MinGW only)
+if(WIN32 AND MINGW)
+    target_sources(SAEC_Studio PRIVATE ui/app_icon.rc)
+    # Ensure windres can find the .ico relative to the .rc file
+    set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR}/ui")
+endif()
 
 # Link the libs
 target_link_libraries(SAEC_Studio
@@ -95,5 +104,23 @@ target_compile_options(SAEC_Studio PRIVATE
         ${CAIRO_CFLAGS_OTHER}
         ${PORTAUDIO_CFLAGS_OTHER}
 )
+
+# ---------------------------------------------------------------------
+# Installation Rules for Linux. icon and App Menu Integration
+# -------------------------------------------------------------------
+include(GNUInstallDirs)
+
+# 1. Install the executable
+install(TARGETS SAEC_Studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# 2. Install the icon to the standard system icon directory
+# We rename it to "saec-studio.png" so it matches the Icon= name in the .desktop file
+install(FILES ui/icon.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
+        RENAME saec-studio.png)
+
+# 3. Install the .desktop file to the applications menu
+install(FILES saec-studio.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
 

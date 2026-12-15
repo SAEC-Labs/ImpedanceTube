@@ -34,7 +34,6 @@
  * With tick = 25 ms (40 Hz), we need ≥ 1103 frames; so we read 4096 (~_~) */
 #define GUI_MAX_READ_FRAMES  (2 * MEASURE_FFT_SIZE)   //4096
 
-
 //GUI state struct
 typedef struct {
     GtkApplication *app;
@@ -51,6 +50,7 @@ typedef struct {
     GtkWidget *status_label;
     GtkWidget *device_combo;
     GtkWidget *signal_type_combo;
+    GtkWidget *edit_signal_button;
     GtkWidget *generate_button;
     GtkWidget *measure_button;
     GtkWidget *cancel_button;
@@ -185,7 +185,7 @@ static void update_dialog_visibility(const GUIState *state)
         "Logarithmic Sweep",
         "White Noise",
         "Pink Noise",
-        "Brownian Noise (Future)"
+        "Brownian Noise"
     };
 
     GtkWidget *label = GTK_WIDGET(gtk_builder_get_object(state->builder, "dialog_signal_type_label"));
@@ -203,8 +203,8 @@ static void update_dialog_visibility(const GUIState *state)
 
     gtk_widget_set_visible(sine_box, selected == 0);
     gtk_widget_set_visible(sweep_box, selected == 1 || selected == 2); //linear sweep & log sweep share same params box
-    gtk_widget_set_visible(noise_box, selected == 3 || selected == 4);
-    gtk_widget_set_visible(future_box, selected == 5); //future brownian
+    gtk_widget_set_visible(noise_box, selected >= 3 && selected <= 5); //All noise types
+    gtk_widget_set_visible(future_box, FALSE);
 }
 
 static void show_signal_dialog(const GUIState *state)
@@ -215,7 +215,6 @@ static void show_signal_dialog(const GUIState *state)
         g_printerr("ERROR: dialog is NULL in show_signal_dialog()\n");
         return;
     }
-
 
     //set transient parent to prevent focus issues
     gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(state->window));
@@ -241,8 +240,7 @@ static gboolean on_dialog_closed(GtkWindow *dialog, gpointer user_data)
     return GDK_EVENT_STOP; //prevent default destruction
 }
 
-static void on_dialog_generate(const GtkButton *button, gpointer user_data)
-{
+static void on_dialog_generate(const GtkButton *button, gpointer user_data) {
     (void) button;
     GUIState *state = user_data;
     GtkBuilder *builder = state->builder;
@@ -294,14 +292,21 @@ static void on_dialog_generate(const GtkButton *button, gpointer user_data)
                     state->signal_params.amplitude);
             break;
         }
-        case SIGNAL_WHITE_NOISE:
+        case SIGNAL_WHITE_NOISE: {
             GtkScale *white_amp_scale = GTK_SCALE(gtk_builder_get_object(builder, "noise_amp_scale"));
             state->signal_params.amplitude = gtk_range_get_value(GTK_RANGE(white_amp_scale));
             break;
-        case SIGNAL_PINK_NOISE:
+        }
+        case SIGNAL_PINK_NOISE: {
             GtkScale *pink_amp_scale = GTK_SCALE(gtk_builder_get_object(builder, "noise_amp_scale"));
             state->signal_params.amplitude = gtk_range_get_value(GTK_RANGE(pink_amp_scale));
             break;
+        }
+        case SIGNAL_BROWNIAN_NOISE: {
+            GtkScale *red_amp_scale = GTK_SCALE(gtk_builder_get_object(builder, "noise_amp_scale"));
+            state->signal_params.amplitude = gtk_range_get_value(GTK_RANGE(red_amp_scale));
+            break;
+        }
         default:
             state->signal_params.is_active = 0;
             break;
@@ -376,6 +381,11 @@ static void on_rescan_clicked(const GtkButton *button, gpointer user_data)
     gtk_label_set_text(GTK_LABEL(state->status_label), status);
 }
 
+static void on_edit_signal_clicked(GtkButton *button, gpointer user_data) {
+    (void)button;
+    const GUIState *state = (GUIState*) user_data;
+    show_signal_dialog(state);
+}
 
 static void on_signal_type_changed(GObject *object, GParamSpec *pspec, gpointer user_data)
 {
@@ -457,7 +467,7 @@ static void populate_signal_type_combo(GUIState *state)
         "Logarithmic Sweep",
         "White Noise",
         "Pink Noise",
-        "Brownian Noise (Future)"
+        "Brownian Noise"
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(signal_names); i++) {
@@ -743,7 +753,7 @@ static void on_draw_coherence(GtkDrawingArea *area, cairo_t *cr, const int width
 
 //15 beast arguments: TODOO: use less arguments (try split the function into two) ??
 static void draw_curve_with_axes(cairo_t *cr, const int width, const int height, const float *data, const int *valid_mask, const int num_bins,
-    const double y_min, const double y_max, const int y_log, const char *y_label, const char *y_unit, const double r, const double g, const double b, const char *no_data_msg)
+    const double y_min, const double y_max, const int y_log, const char *y_label, const char *y_unit, const double r, const double g, const double b, const double f_limit, const char *no_data_msg)
 {
     cairo_set_source_rgb(cr, 0.08, 0.08, 0.10);
     cairo_paint(cr);
@@ -756,6 +766,25 @@ static void draw_curve_with_axes(cairo_t *cr, const int width, const int height,
     const AxisConfig y_axis = { .label = y_label, .unit = y_unit, .min_value = y_min, .max_value = y_max, .log_scale = y_log, .num_ticks = 5 };
 
     plot_draw_axes(cr, &frame, &x_axis, &y_axis);
+
+    //Draw plane-wave limit line
+    if (f_limit > 0.0 && f_limit < nyquist) {
+        const double px = plot_map_x(&frame, &x_axis, f_limit);
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, 1.0, 0.3, 0.3, 0.6); //Red dashed line
+        cairo_set_line_width(cr, 1.5);
+        cairo_set_dash(cr, (double[]){6.0, 4.0}, 2, 0.0);
+        cairo_move_to(cr, px, frame.plot_y);
+        cairo_line_to(cr, px, frame.plot_y + frame.plot_h);
+        cairo_stroke(cr);
+
+        //Label it: Optional
+        cairo_set_source_rgba(cr, 1.0, 0.3, 0.3, 0.8);
+        cairo_set_font_size(cr, 10);
+        cairo_move_to(cr, px + 4, frame.plot_y + 12);
+        cairo_show_text(cr, "Plane-Wave Limit");
+        cairo_restore(cr);
+    }
 
     if (data == NULL || valid_mask == NULL || num_bins <= 1) {
         cairo_set_source_rgb(cr, 0.55, 0.55, 0.60);
@@ -772,6 +801,8 @@ static void draw_curve_with_axes(cairo_t *cr, const int width, const int height,
 
     cairo_set_source_rgb(cr, r, g, b);
     cairo_set_line_width(cr, 1.6);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
 
     int started = 0;
     int prev_valid = 0;
@@ -820,9 +851,10 @@ static void on_draw_tl(GtkDrawingArea *area, cairo_t *cr, const int width, const
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_TL_db() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -10.0, 80.0, 0, "TL", "dB", 0.3, 0.9, 0.7, msg);
+                         state->measure_num_bins, -10.0, 80.0, 0, "TL", "dB", 0.3, 0.9, 0.7, f_limit, msg);
 }
 
 static void on_draw_alpha(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
@@ -830,9 +862,10 @@ static void on_draw_alpha(GtkDrawingArea *area, cairo_t *cr, const int width, co
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_inferred_alpha() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -0.2, 1.2, 0, "α", "", 0.9, 0.7, 0.3, msg);
+                         state->measure_num_bins, -0.2, 1.2, 0, "α", "", 0.9, 0.7, 0.3, f_limit, msg);
 }
 
 static void on_draw_phase(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
@@ -840,9 +873,10 @@ static void on_draw_phase(GtkDrawingArea *area, cairo_t *cr, const int width, co
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_phase_unwrapped() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -40.0, 10.0, 0, "Phase", "rad", 0.4, 0.6, 1.0, msg);
+                         state->measure_num_bins, -40.0, 10.0, 0, "Phase", "rad", 0.4, 0.6, 1.0, f_limit, msg);
 }
 
 static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int width, const int height, gpointer user_data) {
@@ -850,12 +884,11 @@ static void on_draw_group_delay(GtkDrawingArea *area, cairo_t *cr, const int wid
     const GUIState *state = (GUIState*) user_data;
     const int ready = state->reference_loaded && state->measurement_complete;
     const char *msg = (!state->reference_loaded) ? "No reference loaded" : (!state->measurement_complete ? "Click 'Measure' to acquire" : "");
+    const double f_limit = state->experiment ? state->experiment->plane_wave_limit_hz : 0.0;
 
     draw_curve_with_axes(cr, width, height, ready ? transmission_get_group_delay_us() : NULL, ready ? transmission_get_tl_valid() : NULL,
-                         state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, msg);
+                         state->measure_num_bins, -200.0, 500.0, 0, "Group delay", "µs", 1.0, 0.5, 0.9, f_limit, msg);
 }
-
-/*esults text + L spin handler */
 
 static double tl_at_freq(const double hz_target, const int nb, const float *tl, const int *valid) {
     const double df = (double)SAMPLE_RATE / (2.0 * (double)(nb - 1));
@@ -1257,7 +1290,7 @@ static gboolean update_plots(gpointer user_data)
     //Measurement, feed all captured frames
     if (state->measurement_active) {
         const int r = measure_feed_block(state->deinterleaved_ch1, state->deinterleaved_ch2, frames_read);
-         if (r == 1) {
+        if (r == 1) {
             state->measurement_active = 0;
             state->measurement_complete = 1;
 
@@ -1471,7 +1504,12 @@ static void on_start_stop_toggled(GtkToggleButton *button, gpointer user_data)
     if (gtk_toggle_button_get_active(button)) {
         if (audio_start() == 0) {
             state->is_streaming = 1;
-            gtk_button_set_label(GTK_BUTTON(button), "Stop");
+            gtk_button_set_label(GTK_BUTTON(button), "⏹ Stop");
+
+            //Change to Red
+            gtk_widget_remove_css_class(GTK_WIDGET(button), "suggested-action");
+            gtk_widget_add_css_class(GTK_WIDGET(button), "destructive-action");
+
             refresh_status(state);
         } else {
             gtk_toggle_button_set_active(button, FALSE);
@@ -1480,7 +1518,11 @@ static void on_start_stop_toggled(GtkToggleButton *button, gpointer user_data)
     } else {
         if (audio_stop() == 0) {
             state->is_streaming = 0;
-            gtk_button_set_label(GTK_BUTTON(button), "Start");
+            gtk_button_set_label(GTK_BUTTON(button), "▶ Start");
+
+            //Change back to Green
+            gtk_widget_remove_css_class(GTK_WIDGET(button), "destructive-action");
+            gtk_widget_add_css_class(GTK_WIDGET(button), "suggested-action");
 
             //Clear all buffers
             state->waveform_frames = 0;
@@ -1519,7 +1561,6 @@ static void on_window_closed(GtkWindow *window, gpointer user_data)
 }
 
 
-
 //setup draw funcs and signal handlers
 static void setup_callbacks(GUIState *state) {
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(state->waveform_area_ch1), on_draw_waveform_ch1, state, NULL);
@@ -1553,6 +1594,26 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     GUIState *state = user_data;
 
     g_application_hold(G_APPLICATION(app));
+
+    //Register our custom icon path for the window icon
+    GdkDisplay *display = gdk_display_get_default();
+    GtkIconTheme *icon_theme = gtk_icon_theme_get_for_display(display);
+    gtk_icon_theme_add_resource_path(icon_theme, "/com/saecstudio/ui"); //our GResource prefix
+    gtk_window_set_default_icon_name("icon");
+
+    //Add custom CSS for the splash screen and colours
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(css,
+        ".splash-window { background-color: #0F172A; border-radius: 20px; }"
+        ".destructive-action { background: #E53E3E; color: white; }"
+    );
+    gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_USER);
+    g_object_unref(css);
+
+    //Force Dark Theme by default
+    GtkSettings *settings = gtk_settings_get_default();
+    g_object_set(settings, "gtk-application-prefer-dark-theme", TRUE, NULL);
+
 
     //GtkBuilder *builder = gtk_builder_new_from_file("main_window.ui");
     GtkBuilder *builder = gtk_builder_new_from_resource("/com/saecstudio/ui/main_window.ui");
@@ -1629,6 +1690,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     state->setup_save_button      = GTK_WIDGET(gtk_builder_get_object(builder, "setup_save_button"));
     state->setup_cancel_button    = GTK_WIDGET(gtk_builder_get_object(builder, "setup_cancel_button"));
     state->export_button          = GTK_WIDGET(gtk_builder_get_object(builder, "export_button"));
+    state->edit_signal_button     = GTK_WIDGET(gtk_builder_get_object(builder, "edit_signal_button"));
 
     if (!state->window || !state->waveform_area_ch1 || !state->waveform_area_ch2 || !state->spectrum_area_ch1
         || !state->spectrum_area_ch2 || !state->h12_area || !state->coherence_area || !state->waveform_col2 || !state->spectrum_col2
@@ -1637,7 +1699,8 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
         || !state->phase_area || !state->group_delay_area || !state->transmission_results_label || !state->diagnostics_results_label
         || !state->setup_button || !state->setup_dialog || !state->setup_name_entry || !state->setup_thickness_spin || !state->setup_diameter_spin
         || !state->setup_du_spin || !state->setup_dd_spin || !state->setup_temp_spin || !state->setup_speed_label || !state->setup_fmax_label
-        || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button || !state->export_button) {
+        || !state->setup_progress || !state->setup_status_label || !state->setup_complete_button || !state->setup_save_button || !state->setup_cancel_button
+        || !state->export_button || !state->edit_signal_button) {
 
         fprintf(stderr, "app_activate: Failed to get all widgets.\n");
         g_object_unref(builder);
@@ -1645,6 +1708,51 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     }
 
     state->builder = builder;
+
+    //SPLASH SCREEN LOGIC!
+    GtkWidget *splash = gtk_window_new();
+    gtk_window_set_default_size(GTK_WINDOW(splash), 400, 400);
+    gtk_window_set_decorated(GTK_WINDOW(splash), FALSE);
+    gtk_window_set_resizable(GTK_WINDOW(splash), FALSE);
+    gtk_widget_add_css_class(splash, "splash-window");
+
+    //Wrap picture in a box to center it
+    GtkWidget *splash_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_halign(splash_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(splash_box, GTK_ALIGN_CENTER);
+
+    //Load the image, GtkPicture scales nicely
+    GtkWidget *pic = gtk_picture_new_for_resource("/com/saecstudio/ui/icon.png");
+    gtk_picture_set_can_shrink(GTK_PICTURE(pic), TRUE);
+    gtk_widget_set_size_request(pic, 300, 300); //Keep it centered and sized
+
+    gtk_box_append(GTK_BOX(splash_box), pic);
+    gtk_window_set_child(GTK_WINDOW(splash), splash_box);
+
+    gtk_window_present(GTK_WINDOW(splash));
+
+    //Force splash screen to render immediately before we block on audio_init
+    while (g_main_context_iteration(NULL, FALSE));
+
+    //MOVED FROM main.c, see splash while audio probes the ALSA and ASIO/WASAPI devices
+    printf("Initializing audio subsystem... ");
+    if (audio_init(state->rb) != 0) {
+        fprintf(stderr, "FAILED\n");
+        gtk_window_destroy(GTK_WINDOW(splash));
+        g_application_quit(G_APPLICATION(app));
+        return;
+    }
+    printf("Ok (device: %s)\n", audio_get_device_name());
+
+    //Now wait the remainder of the splash time so it stays visible, ~1.5s total
+    GMainLoop *splash_loop = g_main_loop_new(NULL, FALSE);
+    g_timeout_add(1200, (GSourceFunc)g_main_loop_quit, splash_loop); //Slightly shorter since init took time
+    g_main_loop_run(splash_loop);
+    g_main_loop_unref(splash_loop);
+
+    //Destroy splash and show main window
+    gtk_window_destroy(GTK_WINDOW(splash));
+
 
     //Ensure dialog buttons are visible
     gtk_widget_set_visible(state->generate_button, TRUE);
@@ -1654,6 +1762,10 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
     g_signal_connect(dialog, "close-request", G_CALLBACK(on_dialog_closed), state);
     g_signal_connect(state->generate_button, "clicked", G_CALLBACK(on_dialog_generate), state);
     g_signal_connect(state->cancel_button, "clicked", G_CALLBACK(on_dialog_cancel), state);
+
+    //To edit current signal params
+    g_signal_connect(state->edit_signal_button, "clicked", G_CALLBACK(on_edit_signal_clicked), state);
+
     gtk_window_set_transient_for(GTK_WINDOW(dialog), GTK_WINDOW(state->window));
 
     state->device_model = NULL;
@@ -1735,8 +1847,7 @@ static void app_activate(GtkApplication *app, const gpointer user_data)
 }
 
 
-int gui_run(const int argc, char **argv, RingBuffer *rb)
-{
+int gui_run(const int argc, char **argv, RingBuffer *rb) {
     if (rb == NULL) {
         fprintf(stderr, "gui_run: ring buffer is NULL\n");
         return -1;
