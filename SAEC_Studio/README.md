@@ -1,4 +1,7 @@
 # SAEC Studio - GUI software for the Acoustic Impedance Test Tube
+
+![icon.png](ui/icon.png)
+
 SAEC Studio is a pure‑C, cross‑platform application for real‑time audio capture, waveform visualization, and FFT‑based spectrum analysis. It uses:
 - **PortAudio** for low‑latency audio I/O (ALSA on Linux, ASIO/WASAPI on Windows)
 - **KissFFT** for fast real‑time FFT
@@ -22,11 +25,11 @@ It is designed as the software frontend for the acoustic impedance tube project,
   3. white noise  ☑️
   4. pink noise   ☑️
   5. logarithmic sweep ☑️
-  6. Brownian noise (future)
-- **Dark/Light theme toggle** – for comfortable viewing (activated based on System setting)
+  6. Brownian noise    ☑️
+- 🦇️ **Default Dark Theme**
 - **STM32 USB Audio support** – replaces PC mic stream with custom SAEC_DAQ streams.
 - **Multi‑tab display** – separate tabs for waveforms, FFT spectra, Transfer Function and Transmission params.
-- **Two-channel (stereo) input signal processing**
+- **Two-channel (stereo) input digital signal processing**
 - **Cross‑spectrum & auto‑spectrum** – `S12`, `S11`, `S22` with Welch's spectral averaging
 - **Transfer function** – `H12 = S12 / S11` on one-sided spectra
 - **Coherence function** – `γ²(f)` to validate measurement quality
@@ -36,17 +39,13 @@ It is designed as the software frontend for the acoustic impedance tube project,
 - **Transmission phase response**
 - **Group Delay**
 - **Inferred energy absorption under perfect matching assumption** `α_inferred (f ) = 1 − T (f ) = 1 − |Tp (f )|2`
-
-![snip_v0.4.0.png](snip_v0.4.0.png)
+- **Data logging** – save CSV with timestamps, experiment info and JSON metadata
+![v0.7.0.png](v0.7.0.png)
   
 ## Planned Features
 
 ### 🖥️ GUI Enhancements
-
-- **Peak frequency marker** – click‑to‑measure dominant frequency
-- **Data logging** – save raw WAV files, CSV with timestamps, and JSON metadata (sample info)
 - **Export plots** – save waveforms/spectrums as PNG
-
 
 ### 📊 DSP Backend
 - **Four channel input signal processing**
@@ -81,7 +80,9 @@ It is designed as the software frontend for the acoustic impedance tube project,
    mkdir build && cd build
    cmake ..
    make -j$(nproc)
-4. Run the binary.
+   #To install on your system with the icon
+   sudo make install
+4. Run the binary (on terminal or from applications menu!)
 
 Note: You can also load the project as a Cmake project in your favorite IDE and build.
 
@@ -109,22 +110,22 @@ This method builds a native Windows executable inside the MSYS2 UCRT64 environme
 3. Open the signal generator dropdown to generate a signal, will play on your inbuilt speaker or plugged in headphones.
     Adjust amplitude and duration and freq ranges for chirps.
 4. Speak, whistle, or make noise, the waveforms and FFT spectrums update live as your speaker outputs the generating signal.
-5. Open Transfer Function tab and click measure button to measure H12 and coherence.
-6. Close the window or press Ctrl+C to exit.
+5. **For a real experiment**, Click `⚙ Setup` and follow instructions.
 
 ## Known Issues (_features_)
 1. **Mono** mode on Linux shows two streams (two waveforms & two FFT spectra). This is due to the default PulseAudio
-   device that reports two channels even though the pc mic is physically mono, our the detection implemented is rather too fragile, making PulseAudio lock us in **Stereo** mode.
-   RMS-based detection does not this everytime.
+   device that reports two channels even though the pc mic is physically mono, the detection implemented is rather too fragile, making PulseAudio lock us in **Stereo** mode.
+   RMS-based detection does not resolve this everytime.
 
  
 
 ## Authors & Credits
-1. **The awesome SAEC Team** – Bsc. Mechatronic Engineering students, DeKUT
+1. **The awesome SAEC Team** – Bsc. Mechatronic Engineering students, DeKUT 2026
 2. **KissFFT** – Mark Borgerding (public domain / BSD)
 3. **PortAudio** – PortAudio community (MIT)
 4. **GTK** – The GTK team (LGPL)
 5. **JetBrains s.r.o** - For renewing my CLion IDE Student's Licence to use for this dev work!
+6. **Inkscape** - https://inkscape.org/ was used to design the icon
 
 ## License
 See the `LICENSE` for details
