@@ -73,6 +73,13 @@ add_executable(SAEC_Studio main.c
         src/signals/brownian_noise.h
 )
 
+# Embed Windows .ico into the executable (MinGW only)
+if(WIN32 AND MINGW)
+    target_sources(SAEC_Studio PRIVATE ui/app_icon.rc)
+    # Ensure windres can find the .ico relative to the .rc file
+    set(CMAKE_RC_FLAGS "${CMAKE_RC_FLAGS} -I${CMAKE_CURRENT_SOURCE_DIR}/ui")
+endif()
+
 # Link the libs
 target_link_libraries(SAEC_Studio
         ${GTK4_LIBRARIES}
