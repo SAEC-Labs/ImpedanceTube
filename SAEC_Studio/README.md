@@ -88,22 +88,45 @@ Note: You can also load the project as a Cmake project in your favorite IDE and 
 
 ## On Windows - Native build with MSYS2
 This method builds a native Windows executable inside the MSYS2 UCRT64 environment.
-
+To be safe, install the packages one by one while checking
 1. **Install MSYS2 from https://www.msys2.org/ and launch the UCRT64 terminal.**
 2. **Install Dependencies**
    ```bash
-   pacman -S git
-   pacman -Syy
-   pacman -S mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-portaudio mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-pkg-config git
-3. **clone and build**
+   pacman -Syu
+   pacman -S --needed --disable-download-timeout \
+     mingw-w64-ucrt-x86_64-toolchain \
+     mingw-w64-ucrt-x86_64-cmake \
+     mingw-w64-ucrt-x86_64-make \
+     mingw-w64-ucrt-x86_64-pkgconf \
+     mingw-w64-ucrt-x86_64-gtk4 \
+     mingw-w64-ucrt-x86_64-glib2 \
+     mingw-w64-ucrt-x86_64-portaudio \
+     git
+3. Optional step: Make the PATH fix permanent -This line makes every new shell use a clean PATH: this is an error that may occur if cmake crashes because another program's DLL on your Windows PATH was shadowing an MSYS2 one
+    ```bash
+    echo 'export PATH=/ucrt64/bin:/usr/bin:/c/Windows/System32:/c/Windows' >> ~/.bashrc
+    source ~/.bashrc
+4. verify that the tools work
+   ```bash
+   cmake --version
+   pkg-config --modversion gtk4
+   pkg-config --modversion portaudio-2.0
+5. **clone and build**
    ```bash
    git clone https://github.com/SAEC-Labs/ImpedanceTube.git
-   chdir ImpedanceTube/SAEC_Studio/
-   mkdir build && chdir build
-   cmake .. -G "MinGW Makefiles"
-   make -j$(nproc)
-4. **Run the `.exe` file**
-
+   cd ~/ImpedanceTube/SAEC_Studio/
+   rm -rf build
+   cmake -S . -B build -G "MinGW Makefiles"
+   cmake --build build -j
+6. **Run the `.exe` file**
+    ```bash
+   cd ~/ImpedanceTube/SAEC_Studio
+   ./build/SAEC_Studio.exe
+7. For future rebuilds, after editing code you only need:
+   ```bash
+   cd ~/ImpedanceTube/SAEC_Studio
+   cmake --build build -j
+   ./build/SAEC_Studio.exe
 ## Usage
 1. Plug in a microphone to PC(or use the built‑in one) or Plug in the in-house custom STM32 SAEC_DAQ for lab experiments.
 2. Launch the software, preferrably via terminal to see stdout and stderr. Click the Start/Stop button.
